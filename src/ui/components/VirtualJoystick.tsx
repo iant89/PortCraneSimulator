@@ -1,0 +1,87 @@
+import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+
+export interface VirtualJoystickProps {
+  label: string;
+  /** 'vertical' locks the stick to one axis (hoist). */
+  axes: 'vertical' | 'both';
+  onChange: (x: number, y: number) => void;
+  /** Labels shown at the ends of each axis. */
+  hints?: { up?: string; down?: string; left?: string; right?: string };
+  size?: number;
+}
+
+/**
+ * Large touch-friendly joystick (spec §5.4). Uses pointer capture so each
+ * stick tracks its own finger independently, blocks browser scrolling, and
+ * springs back to neutral on release.
+ */
+export function VirtualJoystick({ label, axes, onChange, hints, size = 150 }: VirtualJoystickProps) {
+  const base = useRef<HTMLDivElement>(null);
+  const pointer = useRef<number | null>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const radius = size / 2 - 28;
+
+  const update = useCallback(
+    (clientX: number, clientY: number) => {
+      const rect = base.current!.getBoundingClientRect();
+      let dx = (clientX - (rect.left + rect.width / 2)) / radius;
+      let dy = (clientY - (rect.top + rect.height / 2)) / radius;
+      if (axes === 'vertical') dx = 0;
+      const mag = Math.hypot(dx, dy);
+      if (mag > 1) {
+        dx /= mag;
+        dy /= mag;
+      }
+      setKnob({ x: dx, y: dy });
+      onChange(dx, -dy);
+    },
+    [axes, onChange, radius],
+  );
+
+  const release = useCallback(() => {
+    pointer.current = null;
+    setKnob({ x: 0, y: 0 });
+    onChange(0, 0);
+  }, [onChange]);
+
+  const onDown = (e: ReactPointerEvent) => {
+    if (pointer.current !== null) return;
+    pointer.current = e.pointerId;
+    (e.target as Element).setPointerCapture(e.pointerId);
+    e.preventDefault();
+    update(e.clientX, e.clientY);
+  };
+  const onMove = (e: ReactPointerEvent) => {
+    if (e.pointerId !== pointer.current) return;
+    e.preventDefault();
+    update(e.clientX, e.clientY);
+  };
+  const onUp = (e: ReactPointerEvent) => {
+    if (e.pointerId === pointer.current) release();
+  };
+
+  return (
+    <div className="joystick">
+      <div
+        ref={base}
+        className={`joystick-base ${axes}`}
+        style={{ width: size, height: size }}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onLostPointerCapture={onUp}
+        role="slider"
+        aria-label={label}
+        aria-valuenow={Math.round(-knob.y * 100)}
+      >
+        {hints?.up && <span className="hint up">{hints.up}</span>}
+        {hints?.down && <span className="hint down">{hints.down}</span>}
+        {hints?.left && <span className="hint left">{hints.left}</span>}
+        {hints?.right && <span className="hint right">{hints.right}</span>}
+        <div className="joystick-knob" style={{ transform: `translate(${knob.x * radius}px, ${knob.y * radius}px)` }} />
+      </div>
+      <div className="joystick-label">{label}</div>
+    </div>
+  );
+}

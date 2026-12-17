@@ -74,41 +74,6 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   wipers: ['KeyY'],
 };
 
-const BINDINGS_STORAGE_KEY = 'pcs.keyBindings.v1';
-
-/** Load saved bindings, falling back to defaults for anything missing or malformed. */
-export const loadKeyBindings = (storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): KeyBindings => {
-  const out: KeyBindings = structuredClone(DEFAULT_KEY_BINDINGS);
-  try {
-    const raw = storage?.getItem(BINDINGS_STORAGE_KEY);
-    if (!raw) return out;
-    const saved = JSON.parse(raw) as Partial<Record<KeyAction, unknown>>;
-    for (const action of Object.keys(out) as KeyAction[]) {
-      const codes = saved[action];
-      if (Array.isArray(codes) && codes.every((c) => typeof c === 'string')) out[action] = codes as string[];
-    }
-  } catch {
-    /* corrupt storage: keep defaults */
-  }
-  return out;
-};
-
-export const saveKeyBindings = (bindings: KeyBindings, storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage): void => {
-  try {
-    storage?.setItem(BINDINGS_STORAGE_KEY, JSON.stringify(bindings));
-  } catch {
-    /* storage unavailable (private mode): bindings last for this session */
-  }
-};
-
-/** Bind `code` as the primary key for `action`, removing it from any other action. */
-export const rebindKey = (bindings: KeyBindings, action: KeyAction, code: string): KeyBindings => {
-  const next = structuredClone(bindings);
-  for (const a of Object.keys(next) as KeyAction[]) next[a] = next[a].filter((c) => c !== code);
-  next[action] = [code, ...next[action].filter((c) => c !== code)].slice(0, 2);
-  return next;
-};
-
 /** Human-readable key name for a KeyboardEvent.code. */
 export const keyLabel = (code: string): string =>
   code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow/, '↑').replace('↑Down', '↓').replace('↑Left', '←').replace('↑Right', '→').replace('↑Up', '↑');
@@ -119,21 +84,12 @@ export class KeyboardSource implements InputSource {
   private readonly listeners: Array<() => void> = [];
   onAction?: (action: KeyAction) => void;
   onRelease?: (action: KeyAction) => void;
-  /** While set, the next key press is captured for rebinding instead of driving the crane. */
-  capture?: (code: string) => void;
 
   constructor(
     target: Window,
     public bindings: KeyBindings = DEFAULT_KEY_BINDINGS,
   ) {
     const onDown = (e: KeyboardEvent) => {
-      if (this.capture) {
-        e.preventDefault();
-        const cb = this.capture;
-        this.capture = undefined;
-        cb(e.code);
-        return;
-      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const action = this.actionFor(e.code);
       if (!action) return;

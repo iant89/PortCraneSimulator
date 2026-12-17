@@ -6,7 +6,7 @@ import { CraneSimulation, interpolateCraneRenderState, type CraneRenderState, ty
 import type { AntiSwayLevel, CraneConfig } from '../../gameplay/crane/CraneConfig';
 import type { ContainerInstance } from '../../gameplay/cargo/ContainerTypes';
 import type { WindSettings } from '../../gameplay/environment/WindSystem';
-import { GamepadSource, InputSystem, KeyboardSource, loadKeyBindings, VirtualJoystickSource, type KeyBindings } from '../../gameplay/input/InputSystem';
+import { GamepadSource, InputSystem, KeyboardSource, VirtualJoystickSource } from '../../gameplay/input/InputSystem';
 import { SandboxScene, type CameraMode } from './SandboxScene';
 import type { WebGPURenderer } from 'three/webgpu';
 import { SoundSystem } from '../../engine/audio/SoundSystem';
@@ -132,7 +132,8 @@ export class SandboxRuntime {
     this.sim = new CraneSimulation({ crane, container, initialTrolleyPosition: 6, initialCableLength: 28, containerPlacement: SANDBOX_PAD });
     this.runner = new SimulationRunner(this.sim, interpolateCraneRenderState);
     this.renderState = this.sim.snapshot();
-    this.keyboard = new KeyboardSource(window, loadKeyBindings());
+    // Bindings come from the menu's Controls settings (applied to DEFAULT_KEY_BINDINGS in place).
+    this.keyboard = new KeyboardSource(window);
     this.keyboard.onAction = (a) => {
       if (a === 'emergencyStop') this.input.toggleEmergencyStop();
       if (a === 'spreaderLock') this.input.requestSpreaderLock();
@@ -459,19 +460,6 @@ export class SandboxRuntime {
     this.input.toggleEmergencyStop();
     this.radio('OPERATOR', this.input.emergencyStopLatched ? 'EMERGENCY STOP' : 'Emergency stop reset.', this.input.emergencyStopLatched ? 'warn' : 'info');
     this.publish();
-  }
-
-  get keyBindings(): KeyBindings {
-    return this.keyboard.bindings;
-  }
-
-  setKeyBindings(bindings: KeyBindings): void {
-    this.keyboard.bindings = bindings;
-  }
-
-  /** Capture the next key press (for rebinding); pass undefined to cancel. */
-  captureNextKey(cb: ((code: string) => void) | undefined): void {
-    this.keyboard.capture = cb;
   }
 
   requestLock(): void {

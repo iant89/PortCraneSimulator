@@ -5,8 +5,6 @@ import type { AntiSwayLevel, CraneConfig } from '../../gameplay/crane/CraneConfi
 import type { WindSettings } from '../../gameplay/environment/WindSystem';
 import type { FrameRateMode } from './SandboxRuntime';
 import { Group, Panel, Select, Slider } from '../../ui/components/Panel';
-import { KeyBindingsPanel } from '../../ui/components/KeyBindingsPanel';
-import type { KeyBindings } from '../../gameplay/input/InputSystem';
 
 export interface SandboxSettings {
   craneId: string;
@@ -36,9 +34,6 @@ export interface ControlPanelProps {
   onClearLashings: () => void;
   containerLashed: boolean;
   onSensitivity: (v: number) => void;
-  keyBindings: KeyBindings;
-  onKeyBindings: (b: KeyBindings) => void;
-  captureKey: (cb: ((code: string) => void) | undefined) => void;
 }
 
 const frameModes: Array<{ value: FrameRateMode; label: string }> = [
@@ -111,7 +106,7 @@ export function ControlPanel(p: ControlPanelProps) {
 
       <Group title="Controls">
         <Slider label="Joystick sensitivity" value={s.joystickSensitivity} min={0.3} max={1.5} step={0.05} unit="×" onChange={p.onSensitivity} />
-        <KeyBindingsPanel bindings={p.keyBindings} onChange={p.onKeyBindings} capture={p.captureKey} />
+        <p className="note">Key bindings: Menu → Controls.</p>
       </Group>
 
       <Group title="Wind">

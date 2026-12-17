@@ -307,11 +307,12 @@ button {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 22px;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  padding: 0 24px;
+  padding: 0 calc(24px + env(safe-area-inset-right, 0px)) 0 calc(24px + env(safe-area-inset-left, 0px));
+  z-index: 10;
   pointer-events: none;
 }
 .controls-dock > * {
@@ -329,6 +330,10 @@ button {
   background: radial-gradient(circle, rgba(40, 46, 52, 0.85), rgba(20, 24, 28, 0.85));
   border: 2px solid rgba(255, 255, 255, 0.15);
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
   display: flex;
   align-items: center;
   justify-content: center;

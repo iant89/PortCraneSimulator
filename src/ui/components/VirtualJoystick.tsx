@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 export interface VirtualJoystickProps {
   label: string;
@@ -44,10 +44,29 @@ export function VirtualJoystick({ label, axes, onChange, hints, size = 150 }: Vi
     onChange(0, 0);
   }, [onChange]);
 
-  const onDown = (e: ReactPointerEvent) => {
+  // iOS Safari can still start scrolling/zooming/callouts from a touch even
+  // with `touch-action: none`, which cancels the pointer stream. Non-passive
+  // native touch listeners (React's are passive) let us block that outright.
+  useEffect(() => {
+    const el = base.current;
+    if (!el) return;
+    const block = (e: TouchEvent) => e.preventDefault();
+    el.addEventListener('touchstart', block, { passive: false });
+    el.addEventListener('touchmove', block, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', block);
+      el.removeEventListener('touchmove', block);
+    };
+  }, []);
+
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (pointer.current !== null) return;
     pointer.current = e.pointerId;
-    (e.target as Element).setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture is best-effort; the move/up handlers still fire on the base */
+    }
     e.preventDefault();
     update(e.clientX, e.clientY);
   };
@@ -71,6 +90,7 @@ export function VirtualJoystick({ label, axes, onChange, hints, size = 150 }: Vi
         onPointerUp={onUp}
         onPointerCancel={onUp}
         onLostPointerCapture={onUp}
+        onContextMenu={(e) => e.preventDefault()}
         role="slider"
         aria-label={label}
         aria-valuenow={Math.round(-knob.y * 100)}

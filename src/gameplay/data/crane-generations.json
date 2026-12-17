@@ -1,0 +1,353 @@
+{
+  "$comment": "Initial gameplay balancing targets (spec 19.3, 32.2). SI units. Not real-world equipment specifications.",
+  "generations": [
+    {
+      "id": "gen1-legacy-mechanical",
+      "name": "Legacy Mechanical",
+      "generation": 1,
+      "description": "Old mechanically controlled crane: slow, sluggish motors, stretchy ropes, no anti-sway.",
+      "trolley": {
+        "maxSpeed": 1.5,
+        "maxAcceleration": 0.2,
+        "maxBraking": 0.3,
+        "emergencyBraking": 0.6,
+        "mass": 32000,
+        "motorMaxForce": 13000,
+        "motorResponseTime": 0.45,
+        "speedLoopTimeConstant": 0.5,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -18,
+        "travelMax": 52
+      },
+      "gantry": {
+        "supported": true,
+        "maxSpeed": 0.4,
+        "maxAcceleration": 0.1,
+        "maxBraking": 0.15,
+        "emergencyBraking": 0.3,
+        "mass": 900000,
+        "motorMaxForce": 150000,
+        "motorResponseTime": 0.5,
+        "speedLoopTimeConstant": 0.6,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -30,
+        "travelMax": 30
+      },
+      "hoist": {
+        "maxRaiseSpeedEmpty": 0.35,
+        "ratedLoadSpeedFactor": 0.5,
+        "maxLowerSpeed": 0.45,
+        "maxAcceleration": 0.25,
+        "maxDeceleration": 0.35,
+        "emergencyDeceleration": 0.9,
+        "motorResponseTime": 0.4,
+        "speedLoopTimeConstant": 0.4,
+        "minCableLength": 2,
+        "maxCableLength": 44.5,
+        "ratedCapacity": 30000,
+        "overloadTripFactor": 1.1,
+        "slackRopeLimit": 0.5
+      },
+      "cable": {
+        "axialStiffness": 200000000,
+        "dampingRatio": 0.25,
+        "ropeSpread": 1.4,
+        "yawDampingRatio": 0.03
+      },
+      "structure": {
+        "suspensionHeight": 46,
+        "spreaderMass": 11500,
+        "spreaderHeight": 0.7
+      },
+      "spreader": {
+        "compatibleSizes": [
+          "20ft",
+          "40ft"
+        ],
+        "twistlockTime": 2.5,
+        "alignmentTolerance": 0.05,
+        "alignmentAssist": false
+      },
+      "antiSwayLevel": 0
+    },
+    {
+      "id": "gen2-refurbished",
+      "name": "Refurbished",
+      "generation": 2,
+      "description": "Refurbished crane with newer drives and basic sway assistance.",
+      "trolley": {
+        "maxSpeed": 2.5,
+        "maxAcceleration": 0.45,
+        "maxBraking": 0.65,
+        "emergencyBraking": 1.2,
+        "mass": 30000,
+        "motorMaxForce": 45000,
+        "motorResponseTime": 0.3,
+        "speedLoopTimeConstant": 0.4,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -18,
+        "travelMax": 52
+      },
+      "gantry": {
+        "supported": true,
+        "maxSpeed": 0.6,
+        "maxAcceleration": 0.15,
+        "maxBraking": 0.2,
+        "emergencyBraking": 0.4,
+        "mass": 880000,
+        "motorMaxForce": 220000,
+        "motorResponseTime": 0.4,
+        "speedLoopTimeConstant": 0.5,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -30,
+        "travelMax": 30
+      },
+      "hoist": {
+        "maxRaiseSpeedEmpty": 0.65,
+        "ratedLoadSpeedFactor": 0.55,
+        "maxLowerSpeed": 0.8,
+        "maxAcceleration": 0.4,
+        "maxDeceleration": 0.5,
+        "emergencyDeceleration": 1.2,
+        "motorResponseTime": 0.3,
+        "speedLoopTimeConstant": 0.35,
+        "minCableLength": 2,
+        "maxCableLength": 44.5,
+        "ratedCapacity": 40000,
+        "overloadTripFactor": 1.1,
+        "slackRopeLimit": 0.5
+      },
+      "cable": {
+        "axialStiffness": 260000000,
+        "dampingRatio": 0.28,
+        "ropeSpread": 1.8,
+        "yawDampingRatio": 0.035
+      },
+      "structure": {
+        "suspensionHeight": 46,
+        "spreaderMass": 11000,
+        "spreaderHeight": 0.7
+      },
+      "spreader": {
+        "compatibleSizes": [
+          "20ft",
+          "40ft"
+        ],
+        "twistlockTime": 2,
+        "alignmentTolerance": 0.08,
+        "alignmentAssist": false
+      },
+      "antiSwayLevel": 1
+    },
+    {
+      "id": "gen3-modern",
+      "name": "Modern",
+      "generation": 3,
+      "description": "Modern electronically controlled crane with automatic anti-sway.",
+      "trolley": {
+        "maxSpeed": 4,
+        "maxAcceleration": 0.8,
+        "maxBraking": 1,
+        "emergencyBraking": 1.8,
+        "mass": 28000,
+        "motorMaxForce": 70000,
+        "motorResponseTime": 0.18,
+        "speedLoopTimeConstant": 0.28,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -18,
+        "travelMax": 52
+      },
+      "gantry": {
+        "supported": true,
+        "maxSpeed": 0.75,
+        "maxAcceleration": 0.2,
+        "maxBraking": 0.25,
+        "emergencyBraking": 0.5,
+        "mass": 860000,
+        "motorMaxForce": 300000,
+        "motorResponseTime": 0.3,
+        "speedLoopTimeConstant": 0.4,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -30,
+        "travelMax": 30
+      },
+      "hoist": {
+        "maxRaiseSpeedEmpty": 1,
+        "ratedLoadSpeedFactor": 0.6,
+        "maxLowerSpeed": 1.2,
+        "maxAcceleration": 0.55,
+        "maxDeceleration": 0.7,
+        "emergencyDeceleration": 1.6,
+        "motorResponseTime": 0.2,
+        "speedLoopTimeConstant": 0.3,
+        "minCableLength": 2,
+        "maxCableLength": 44.5,
+        "ratedCapacity": 50000,
+        "overloadTripFactor": 1.1,
+        "slackRopeLimit": 0.5
+      },
+      "cable": {
+        "axialStiffness": 320000000,
+        "dampingRatio": 0.3,
+        "ropeSpread": 2.2,
+        "yawDampingRatio": 0.04
+      },
+      "structure": {
+        "suspensionHeight": 46,
+        "spreaderMass": 10500,
+        "spreaderHeight": 0.7
+      },
+      "spreader": {
+        "compatibleSizes": [
+          "20ft",
+          "40ft",
+          "45ft"
+        ],
+        "twistlockTime": 1.5,
+        "alignmentTolerance": 0.12,
+        "alignmentAssist": true
+      },
+      "antiSwayLevel": 2
+    },
+    {
+      "id": "gen4-advanced",
+      "name": "Advanced",
+      "generation": 4,
+      "description": "Advanced crane with predictive load control and wind compensation.",
+      "trolley": {
+        "maxSpeed": 4.5,
+        "maxAcceleration": 1,
+        "maxBraking": 1.2,
+        "emergencyBraking": 2,
+        "mass": 27000,
+        "motorMaxForce": 90000,
+        "motorResponseTime": 0.12,
+        "speedLoopTimeConstant": 0.22,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -18,
+        "travelMax": 52
+      },
+      "gantry": {
+        "supported": true,
+        "maxSpeed": 0.9,
+        "maxAcceleration": 0.25,
+        "maxBraking": 0.3,
+        "emergencyBraking": 0.6,
+        "mass": 850000,
+        "motorMaxForce": 360000,
+        "motorResponseTime": 0.25,
+        "speedLoopTimeConstant": 0.35,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -30,
+        "travelMax": 30
+      },
+      "hoist": {
+        "maxRaiseSpeedEmpty": 1.3,
+        "ratedLoadSpeedFactor": 0.6,
+        "maxLowerSpeed": 1.5,
+        "maxAcceleration": 0.7,
+        "maxDeceleration": 0.8,
+        "emergencyDeceleration": 1.8,
+        "motorResponseTime": 0.15,
+        "speedLoopTimeConstant": 0.25,
+        "minCableLength": 2,
+        "maxCableLength": 44.5,
+        "ratedCapacity": 61000,
+        "overloadTripFactor": 1.1,
+        "slackRopeLimit": 0.5
+      },
+      "cable": {
+        "axialStiffness": 380000000,
+        "dampingRatio": 0.32,
+        "ropeSpread": 2.6,
+        "yawDampingRatio": 0.045
+      },
+      "structure": {
+        "suspensionHeight": 46,
+        "spreaderMass": 10500,
+        "spreaderHeight": 0.7
+      },
+      "spreader": {
+        "compatibleSizes": [
+          "20ft",
+          "40ft",
+          "45ft"
+        ],
+        "twistlockTime": 1.2,
+        "alignmentTolerance": 0.15,
+        "alignmentAssist": true
+      },
+      "antiSwayLevel": 3
+    },
+    {
+      "id": "gen5-premium",
+      "name": "Premium",
+      "generation": 5,
+      "description": "Premium crane with precision positioning and minimal residual sway.",
+      "trolley": {
+        "maxSpeed": 5,
+        "maxAcceleration": 1.2,
+        "maxBraking": 1.4,
+        "emergencyBraking": 2.2,
+        "mass": 26000,
+        "motorMaxForce": 110000,
+        "motorResponseTime": 0.08,
+        "speedLoopTimeConstant": 0.18,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -18,
+        "travelMax": 52
+      },
+      "gantry": {
+        "supported": true,
+        "maxSpeed": 1,
+        "maxAcceleration": 0.3,
+        "maxBraking": 0.35,
+        "emergencyBraking": 0.7,
+        "mass": 840000,
+        "motorMaxForce": 420000,
+        "motorResponseTime": 0.2,
+        "speedLoopTimeConstant": 0.3,
+        "brakeEngageSpeed": 0.02,
+        "travelMin": -30,
+        "travelMax": 30
+      },
+      "hoist": {
+        "maxRaiseSpeedEmpty": 1.5,
+        "ratedLoadSpeedFactor": 0.65,
+        "maxLowerSpeed": 1.8,
+        "maxAcceleration": 0.8,
+        "maxDeceleration": 0.9,
+        "emergencyDeceleration": 2,
+        "motorResponseTime": 0.1,
+        "speedLoopTimeConstant": 0.2,
+        "minCableLength": 2,
+        "maxCableLength": 44.5,
+        "ratedCapacity": 65000,
+        "overloadTripFactor": 1.1,
+        "slackRopeLimit": 0.5
+      },
+      "cable": {
+        "axialStiffness": 450000000,
+        "dampingRatio": 0.35,
+        "ropeSpread": 3,
+        "yawDampingRatio": 0.05
+      },
+      "structure": {
+        "suspensionHeight": 46,
+        "spreaderMass": 10000,
+        "spreaderHeight": 0.7
+      },
+      "spreader": {
+        "compatibleSizes": [
+          "20ft",
+          "40ft",
+          "45ft"
+        ],
+        "twistlockTime": 1,
+        "alignmentTolerance": 0.18,
+        "alignmentAssist": true
+      },
+      "antiSwayLevel": 4
+    }
+  ]
+}

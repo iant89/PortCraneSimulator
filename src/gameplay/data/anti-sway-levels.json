@@ -1,0 +1,75 @@
+{
+  "$comment": "Anti-sway controller capability per level (spec 18.3). Same physics in every mode; only controller capabilities and parameters change.",
+  "levels": [
+    {
+      "level": 0,
+      "name": "Manual",
+      "enabled": false,
+      "targetDampingRatio": 0,
+      "sensorLag": 0,
+      "deadband": 0,
+      "authority": 0,
+      "equilibriumEstimate": "none",
+      "inputShaper": "none",
+      "gantryAxis": false,
+      "positionHold": false,
+      "positionGain": 0
+    },
+    {
+      "level": 1,
+      "name": "Basic assistance",
+      "enabled": true,
+      "targetDampingRatio": 0.15,
+      "sensorLag": 0.35,
+      "deadband": 0.017,
+      "authority": 0.15,
+      "equilibriumEstimate": "lowpass",
+      "inputShaper": "none",
+      "gantryAxis": false,
+      "positionHold": false,
+      "positionGain": 0
+    },
+    {
+      "level": 2,
+      "name": "Automatic anti-sway",
+      "enabled": true,
+      "targetDampingRatio": 0.45,
+      "sensorLag": 0.12,
+      "deadband": 0.005,
+      "authority": 0.3,
+      "equilibriumEstimate": "lowpass",
+      "inputShaper": "none",
+      "gantryAxis": false,
+      "positionHold": false,
+      "positionGain": 0
+    },
+    {
+      "level": 3,
+      "name": "Advanced load control",
+      "enabled": true,
+      "targetDampingRatio": 0.6,
+      "sensorLag": 0.05,
+      "deadband": 0.002,
+      "authority": 0.4,
+      "equilibriumEstimate": "wind-model",
+      "inputShaper": "ZV",
+      "gantryAxis": true,
+      "positionHold": false,
+      "positionGain": 0
+    },
+    {
+      "level": 4,
+      "name": "Precision positioning",
+      "enabled": true,
+      "targetDampingRatio": 0.7,
+      "sensorLag": 0.02,
+      "deadband": 0.001,
+      "authority": 0.5,
+      "equilibriumEstimate": "wind-model",
+      "inputShaper": "ZVD",
+      "gantryAxis": true,
+      "positionHold": true,
+      "positionGain": 0.1
+    }
+  ]
+}

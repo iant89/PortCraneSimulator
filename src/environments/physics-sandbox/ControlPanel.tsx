@@ -16,6 +16,7 @@ export interface SandboxSettings {
   targetCableLength: number;
   wind: WindSettings;
   frameRate: FrameRateMode;
+  joystickSensitivity: number;
 }
 
 export interface ControlPanelProps {
@@ -29,6 +30,10 @@ export interface ControlPanelProps {
   onWind: (patch: Partial<WindSettings>) => void;
   onFrameRate: (mode: FrameRateMode) => void;
   onStall: (ms: number) => void;
+  onResetToPad: (lashed: boolean) => void;
+  onClearLashings: () => void;
+  containerLashed: boolean;
+  onSensitivity: (v: number) => void;
 }
 
 const frameModes: Array<{ value: FrameRateMode; label: string }> = [
@@ -58,6 +63,23 @@ export function ControlPanel(p: ControlPanelProps) {
         <p className="note">{c.description}</p>
       </Group>
 
+      <Group title="Spreader practice">
+        <div className="btn-row wrap">
+          <button className="btn" onClick={() => p.onResetToPad(false)}>
+            Container on pad
+          </button>
+          <button className="btn" onClick={() => p.onResetToPad(true)}>
+            On pad, lashed
+          </button>
+          {p.containerLashed && (
+            <button className="btn" onClick={p.onClearLashings}>
+              Clear lashings
+            </button>
+          )}
+        </div>
+        <p className="note">Lower onto the container, line up the corner castings, lock (L), hoist, move, land, unlock (U).</p>
+      </Group>
+
       <Group title="Anti-sway">
         <Select
           label="Installed level"
@@ -78,8 +100,13 @@ export function ControlPanel(p: ControlPanelProps) {
       <Group title="Cable">
         <Slider label="Cable length" value={s.targetCableLength} min={c.hoist.minCableLength} max={c.hoist.maxCableLength} step={0.5} unit=" m" digits={1} onChange={p.onCableLength} />
         <button className="btn" onClick={p.onHang}>
-          Hang still at this length
+          Hang container locked on at this length
         </button>
+      </Group>
+
+      <Group title="Controls">
+        <Slider label="Joystick sensitivity" value={s.joystickSensitivity} min={0.3} max={1.5} step={0.05} unit="×" onChange={p.onSensitivity} />
+        <p className="note">Key bindings: Menu → Controls.</p>
       </Group>
 
       <Group title="Wind">

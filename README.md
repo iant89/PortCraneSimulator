@@ -2,7 +2,7 @@
 
 A browser-based ship-to-shore crane operator simulator built with React, TypeScript and Three.js (WebGPU with WebGL 2 fallback). The full design is in [SPECIFICATION.md](SPECIFICATION.md); section 32 is authoritative where it differs from earlier sections.
 
-This repository currently contains **Stage 1: Physics foundation** (spec §29, §32.3): the production crane simulation and a physics sandbox to operate and test it.
+This repository currently contains **Stage 1: Physics foundation** and **Stage 2: Operator cab and controls** (spec §29, §32): the production crane simulation, spreader and twistlock operation, a detailed operator cab with live instruments, and a sandbox to operate and test it all.
 
 ## Running
 
@@ -23,10 +23,25 @@ Add `?renderer=webgl` to the URL to force the WebGL 2 backend (default picks Web
 | Trolley toward ship / dock | W / S (or ↑ / ↓) | Right joystick up / down | Right stick |
 | Gantry left / right | A / D (or ← / →) | Right joystick left / right | Right stick |
 | Hoist raise / lower | R / F (or PgUp / PgDn) | Left joystick | Left stick |
-| Emergency stop (latching) | X | E-STOP button | |
+| Spreader lock / unlock | L / U | LOCK / UNLOCK buttons | A / B |
+| Emergency stop (latching) | X | E-STOP button | Start |
+| Horn (hold) | H | HORN switch | |
+| Work lights / wipers | G / Y | LIGHTS / WIPERS switches | |
+| Radio log | | RADIO switch | |
 | Cycle camera (cab, orbit, side) | C | Top bar | |
 | Pause | P | Top bar | |
-| Look around in the cab | Drag on the view | Drag on the view | |
+| Look around in the cab | Drag on the view | Drag on the view (VIEW re-centres) | |
+
+Keyboard keys can be rebound under Sandbox controls → Controls → Key bindings (saved in the browser). Joystick sensitivity is adjustable there too.
+
+### Spreader operation (Stage 2)
+
+The sandbox starts with a cleared 40 ft container on landing pad 3 and the empty spreader above the trolley. Drive over it, lower until the LANDED lamp lights, line up the corner castings (the alignment target turns green), press LOCK, wait for the twistlocks to turn, then hoist. Set the container down anywhere and press UNLOCK to release it.
+
+- Twistlocks only lock when the spreader is landed on the roof, the corner castings are within the crane's alignment tolerance, the spreader can telescope to that container size and the container is cleared (not lashed). Otherwise the lock is refused and the reason shows on the cab display, the HUD and the radio log.
+- Twistlocks never release under load: the container must be landed first. While the locks turn the hoist cannot raise.
+- Spreaders with flippers (generation 3 and up) seat themselves onto a near miss; older spreaders must be placed within the cone tolerance.
+- “On pad, lashed” puts down a SECURED container to try the refusal; “Clear lashings” stands in for the ground crew until Stage 4.
 
 The side panels expose crane generation, anti-sway level, container type, mass and off-centre cargo, cable length, wind, frame-rate simulation (fixed 120/90/60/30/20 FPS, variable, and injected stalls) and live crane balancing parameters. Telemetry shows every physics quantity, the fixed-step loop and a swing-angle trace.
 
@@ -39,15 +54,18 @@ src/
     simulation/                FixedStepLoop (120 Hz accumulator), SimulationRunner (interpolation)
     physics/                   SuspendedLoad (cable + container), aerodynamics
     rendering/                 WebGPU / WebGL 2 renderer creation
+    audio/                     Synthesised Web Audio sounds (twistlocks, horn, drives, warnings)
   gameplay/                    Production game systems
     crane/                     CraneConfig, LinearDrive (trolley, gantry), HoistDrive, presets
     antisway/                  AntiSwaySystem (levels 0-4)
     environment/               WindSystem (deterministic gusts)
-    input/                     CraneInput, command filter, keyboard / joystick / gamepad sources
-    cargo/                     ISO container types
+    input/                     CraneInput, command filter, keyboard / joystick / gamepad sources, key bindings
+    cargo/                     ISO container types, ContainerLifecycle (the §32.1 state machine)
+    spreader/                  SpreaderSystem: alignment, landing guides, twistlocks, connection and release
     simulation/                CraneSimulation (orchestrates one fixed step)
     data/                      Balancing data: crane generations, anti-sway levels (JSON)
-  environments/physics-sandbox Stage 1 sandbox scene, runtime and panels
+  environments/shared          OperatorCab (3D cab model) and CabDisplays (live instrument screens)
+  environments/physics-sandbox Sandbox scene, runtime and panels
   ui/                          Shared UI components and styles
   tests/                       Vitest physics tests
 ```
@@ -74,7 +92,9 @@ src/
 - **F** frame stalls are clamped with bounded catch-up; pause does not accrue time
 - **G** crane generations differ in speed, acceleration, braking and hoisting, and live upgrades apply
 
-Plus loop, math, configuration and safety checks (landing, slack rope, overload, emergency stop). Tests H to L belong to later stages and are listed as `todo`.
+- **H** the spreader refuses to lock onto a container that is still lashed (Stage 2)
+
+Plus spreader tests (landing, alignment, flipper seating, lock refusal in the air, hoist inhibit while locking, no release under load, placement separate from release, no teleport on connection, hard-landing damage), the container lifecycle state machine, input bindings, and loop, math, configuration and safety checks. Tests I to L belong to later stages and are listed as `todo`.
 
 ## Deployment
 

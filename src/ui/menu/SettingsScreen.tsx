@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PRESET_VALUES, detectAutoPreset, effectiveGraphics, type GraphicsSettings, type QualityPreset } from '../../engine/rendering/graphicsQuality';
-import type { KeyAction } from '../../gameplay/input/InputSystem';
+import { KEY_ACTION_LABELS, type KeyAction } from '../../gameplay/input/InputSystem';
 import { factoryBindings, type UserSettings } from './settingsStore';
 import { useMenuNav } from './useMenuNav';
 
@@ -14,17 +14,7 @@ const PRESETS: { id: QualityPreset; label: string }[] = [
   { id: 'ultra', label: 'Ultra' },
 ];
 
-const ACTION_LABELS: Record<KeyAction, string> = {
-  trolleyForward: 'Trolley toward ship',
-  trolleyBack: 'Trolley toward dock',
-  gantryLeft: 'Gantry left',
-  gantryRight: 'Gantry right',
-  hoistRaise: 'Hoist raise',
-  hoistLower: 'Hoist lower',
-  emergencyStop: 'Emergency stop',
-  spreaderLock: 'Spreader lock',
-  spreaderUnlock: 'Spreader unlock',
-};
+const ACTION_LABELS: Record<KeyAction, string> = KEY_ACTION_LABELS;
 
 const prettyKey = (code: string): string => {
   const arrows: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };

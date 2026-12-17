@@ -9,6 +9,8 @@ import { getContainerType, type ContainerInstance } from '../../gameplay/cargo/C
 import { DEFAULT_WIND, type WindSettings } from '../../gameplay/environment/WindSystem';
 import type { RendererPreference } from '../../engine/rendering/createRenderer';
 import type { CameraMode } from './SandboxScene';
+import { OperatorHud, SpreaderIndicator } from '../../ui/components/OperatorHud';
+import { DEFAULT_KEY_BINDINGS, keyLabel, type KeyAction } from '../../gameplay/input/InputSystem';
 
 const CONTAINER_ID = 'PCSU 100001-4';
 
@@ -31,6 +33,7 @@ const initialSettings = (): SandboxSettings => {
     targetCableLength: 28,
     wind: { ...DEFAULT_WIND, meanSpeed: 6, directionDeg: 20, turbulence: 0.2 },
     frameRate: 'native',
+    joystickSensitivity: 1,
   };
 };
 
@@ -58,6 +61,9 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showUi, setShowUi] = useState(() => window.innerWidth > 900);
+  const [showRadio, setShowRadio] = useState(() => window.innerWidth > 900);
+  // Live bindings from the menu's Controls settings (updated in place).
+  const keyBindings = DEFAULT_KEY_BINDINGS;
 
   useEffect(() => {
     const s = initialSettings();
@@ -66,6 +72,8 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
     rt.mount(canvas.current!, rendererPreference()).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     const unsub = rt.subscribe(setTelemetry);
     setRuntime(rt);
+    // `?debug` exposes the runtime for console inspection and browser tests.
+    if (new URLSearchParams(window.location.search).has('debug')) (window as unknown as { __pcs: SandboxRuntime }).__pcs = rt;
     return () => {
       unsub();
       rt.dispose();
@@ -120,6 +128,11 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
     setCamera(mode);
   };
 
+  const onSensitivity = (v: number) => {
+    if (runtime) runtime.joysticks.sensitivity = v;
+    update({ joystickSensitivity: v });
+  };
+
   const togglePause = () => {
     runtime?.setPaused(!paused);
     setPaused(!paused);
@@ -145,26 +158,27 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
   });
 
   const eStop = telemetry?.state.emergencyStop ?? false;
-  const hud = useMemo(() => {
-    if (!telemetry) return null;
+  const op = telemetry?.operator;
+  const alerts = useMemo(() => {
+    if (!telemetry) return [];
     const s = telemetry.state;
-    return [
-      ['TROLLEY', `${s.trolley.position.toFixed(1)} m`],
-      ['HOIST', `${s.loadClearance.toFixed(1)} m`],
-      ['LOAD', `${(s.hoist.measuredPayload / 1000).toFixed(1)} t`],
-      ['SWAY', `${((s.load.swingAngleX * 180) / Math.PI).toFixed(1)}°`],
-      ['WIND', `${s.wind.speed.toFixed(1)} m/s`],
-      ['A-SWAY', s.antiSway.active ? `L${s.antiSway.level}` : 'MAN'],
-    ];
+    const out: string[] = [];
+    if (s.hoist.overload) out.push('OVERLOAD');
+    if (s.hoist.slackRope && s.container.attached) out.push('SLACK ROPE');
+    if (s.wind.speed > 18) out.push('HIGH WIND');
+    if (telemetry.stats.hiddenPause) out.push('PAUSED (TAB HIDDEN)');
+    else if (telemetry.stats.paused) out.push('PAUSED');
+    return out;
   }, [telemetry]);
+  const lastRadio = op?.radio[op.radio.length - 1];
 
   return (
-    <div className="sandbox">
+    <div className={`sandbox ${showUi ? 'panels-open' : ''}`}>
       <canvas ref={canvas} className="viewport" />
 
       <header className="topbar">
         <div className="brand">
-          PORT CRANE SIMULATOR <span>Physics sandbox</span>
+          PORT CRANE SIMULATOR <span>Sandbox · Stage 2</span>
         </div>
         <div className="seg">
           {(['cab', 'orbit', 'side'] as CameraMode[]).map((m) => (
@@ -176,22 +190,68 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
         <div className="seg">
           {onOpenMenu && <button onClick={onOpenMenu}>Menu</button>}
           <button onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
-          <button onClick={() => runtime?.hangAt(settings.targetCableLength)}>Reset load</button>
+          <button onClick={() => runtime?.resetToPad(false)}>Reset</button>
           <button onClick={() => setShowUi(!showUi)}>{showUi ? 'Hide panels' : 'Panels'}</button>
         </div>
       </header>
 
-      {hud && (
-        <div className="hud">
-          {hud.map(([k, v]) => (
-            <div key={k}>
-              <span>{k}</span>
-              <b>{v}</b>
+      {telemetry && op && (
+        <OperatorHud
+          state={telemetry.state}
+          shiftTime={op.shiftTime}
+          containersHandled={op.containersHandled}
+          earnings={null}
+          crewClearance={telemetry.state.container.record.state === 'SECURED' ? false : null}
+          shipProgress={null}
+          alerts={alerts}
+        />
+      )}
+
+      {op && (
+        <div className="cab-switches" aria-label="Cab switches">
+          <button
+            className={`switch ${op.horn ? 'on' : ''}`}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              runtime?.setHorn(true);
+            }}
+            onPointerUp={() => runtime?.setHorn(false)}
+            onPointerLeave={() => runtime?.setHorn(false)}
+            onPointerCancel={() => runtime?.setHorn(false)}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            HORN
+          </button>
+          <button className={`switch ${op.workLights ? 'on' : ''}`} onClick={() => runtime?.toggleWorkLights()} aria-pressed={op.workLights}>
+            LIGHTS
+          </button>
+          <button className={`switch ${op.wipers ? 'on' : ''}`} onClick={() => runtime?.toggleWipers()} aria-pressed={op.wipers}>
+            WIPERS
+          </button>
+          <button className={`switch ${showRadio ? 'on' : ''}`} onClick={() => setShowRadio(!showRadio)} aria-pressed={showRadio}>
+            RADIO
+          </button>
+          {camera === 'cab' && (
+            <button className="switch" onClick={() => runtime?.resetView()}>
+              VIEW
+            </button>
+          )}
+        </div>
+      )}
+
+      {op && showRadio && (
+        <div className="radio-log" aria-live="polite">
+          <div className="radio-head">RADIO · CH 16</div>
+          {op.radio.slice(-5).map((m) => (
+            <div key={m.id} className={`radio-line ${m.level}`}>
+              <span>{m.from}</span> {m.text}
             </div>
           ))}
-          {telemetry?.state.hoist.overload && <div className="alarm">OVERLOAD</div>}
-          {telemetry?.state.hoist.slackRope && <div className="alarm">SLACK ROPE</div>}
-          {telemetry?.stats.hiddenPause && <div className="alarm">PAUSED (TAB HIDDEN)</div>}
+        </div>
+      )}
+      {op && !showRadio && lastRadio && op.shiftTime - lastRadio.t < 4 && (
+        <div className={`radio-toast ${lastRadio.level}`}>
+          <span>{lastRadio.from}</span> {lastRadio.text}
         </div>
       )}
 
@@ -213,19 +273,61 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
             onWind={onWind}
             onFrameRate={onFrameRate}
             onStall={(ms) => runtime?.injectStall(ms)}
+            onResetToPad={(lashed) => runtime?.resetToPad(lashed)}
+            onClearLashings={() => runtime?.clearLashings()}
+            containerLashed={telemetry?.state.container.record.state === 'SECURED'}
+            onSensitivity={onSensitivity}
           />
         </aside>
       )}
 
       <div className="controls-dock">
         <VirtualJoystick label="Hoist" axes="vertical" onChange={hoistJoystick} hints={{ up: 'RAISE', down: 'LOWER' }} />
-        <button className={`estop ${eStop ? 'active' : ''}`} onClick={() => runtime?.toggleEmergencyStop()} aria-pressed={eStop}>
-          {eStop ? 'E-STOP\nRESET' : 'E-STOP'}
-        </button>
+        <div className="center-controls">
+          {telemetry && <SpreaderIndicator state={telemetry.state} />}
+          <div className="spreader-buttons">
+            <button
+              className={`spreader-btn lock ${telemetry?.state.spreader.twistlockState === 'LOCKED' ? 'on' : ''}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                runtime?.requestLock();
+              }}
+            >
+              LOCK
+            </button>
+            <button
+              className={`spreader-btn unlock ${telemetry?.state.spreader.twistlockState === 'UNLOCKED' ? 'on' : ''}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                runtime?.requestUnlock();
+              }}
+            >
+              UNLOCK
+            </button>
+          </div>
+          <button className={`estop ${eStop ? 'active' : ''}`} onClick={() => runtime?.toggleEmergencyStop()} aria-pressed={eStop}>
+            {eStop ? 'E-STOP\nRESET' : 'E-STOP'}
+          </button>
+        </div>
         <VirtualJoystick label="Trolley / gantry" axes="both" onChange={trolleyJoystick} hints={{ up: 'SHIP', down: 'DOCK', left: 'L', right: 'R' }} />
       </div>
 
-      <div className="keys-hint">W/S trolley · A/D gantry · R/F hoist · X e-stop · C camera · P pause · Esc menu · drag in cab to look</div>
+      <div className="keys-hint">
+          {(
+            [
+              [['trolleyForward', 'trolleyBack'], 'trolley'],
+              [['gantryLeft', 'gantryRight'], 'gantry'],
+              [['hoistRaise', 'hoistLower'], 'hoist'],
+              [['spreaderLock'], 'lock'],
+              [['spreaderUnlock'], 'unlock'],
+              [['emergencyStop'], 'e-stop'],
+              [['horn'], 'horn'],
+            ] as Array<[KeyAction[], string]>
+          )
+            .map(([actions, label]) => `${actions.map((a) => keyLabel(keyBindings[a][0] ?? '?')).join('/')} ${label}`)
+            .join(' · ')}{' '}
+          · C camera · P pause · Esc menu · drag to look
+        </div>
 
       {error && <div className="error">Renderer failed to start: {error}</div>}
     </div>

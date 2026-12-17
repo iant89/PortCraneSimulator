@@ -65,7 +65,7 @@
           "40ft"
         ],
         "twistlockTime": 2.5,
-        "alignmentTolerance": 0.05,
+        "alignmentTolerance": 0.08,
         "alignmentAssist": false
       },
       "antiSwayLevel": 0
@@ -134,7 +134,7 @@
           "40ft"
         ],
         "twistlockTime": 2,
-        "alignmentTolerance": 0.08,
+        "alignmentTolerance": 0.1,
         "alignmentAssist": false
       },
       "antiSwayLevel": 1

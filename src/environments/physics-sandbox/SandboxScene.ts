@@ -3,6 +3,8 @@ import type { CraneRenderState } from '../../gameplay/simulation/CraneSimulation
 import type { CraneConfig } from '../../gameplay/crane/CraneConfig';
 import type { ContainerInstance } from '../../gameplay/cargo/ContainerTypes';
 import type { CraneInput } from '../../gameplay/input/CraneInput';
+import { CAB_EYE, OperatorCab, type CabControlsState } from '../shared/OperatorCab';
+import type { InstrumentData } from '../shared/CabDisplays';
 
 /**
  * Visual representation of the sandbox. It only reads interpolated render
@@ -76,22 +78,21 @@ export class SandboxScene {
   readonly cameras: Record<CameraMode, THREE.PerspectiveCamera>;
   private readonly crane = new THREE.Group();
   private readonly trolley = new THREE.Group();
-  private readonly cab = new THREE.Group();
+  readonly cab = new OperatorCab();
   private readonly spreader = new THREE.Group();
   private readonly container = new THREE.Group();
   private containerMesh?: THREE.Mesh;
-  private spreaderBeam?: THREE.Mesh;
+  private spreaderParts?: SpreaderParts;
+  private readonly workLights: THREE.SpotLight[] = [];
   private readonly ropes: THREE.Mesh[] = [];
   private readonly sheaveOffsets: THREE.Vector3[] = [];
   private readonly ropeAttach: THREE.Vector3[] = [];
-  private readonly hoistStick: THREE.Object3D;
-  private readonly trolleyStick: THREE.Object3D;
   private readonly windsock: THREE.Group;
   private readonly sun: THREE.DirectionalLight;
   private suspensionHeight: number;
   /** Cab-camera look offsets controlled by the inspection drag (radians). */
-  cabYaw = 0.3;
-  cabPitch = -1.32;
+  cabYaw = 0.1;
+  cabPitch = -1.45;
 
   constructor(config: CraneConfig, containerInstance: ContainerInstance) {
     this.suspensionHeight = config.structure.suspensionHeight;
@@ -120,9 +121,10 @@ export class SandboxScene {
     this.crane.add(this.windsock);
     this.scene.add(this.crane);
 
-    const cabParts = this.buildCab();
-    this.hoistStick = cabParts.hoistStick;
-    this.trolleyStick = cabParts.trolleyStick;
+    // Cab hangs off the trolley on the +z side, below the girders.
+    this.cab.group.position.set(1.0, this.suspensionHeight - 2.6, GIRDER_Z + 1.2);
+    this.trolley.add(this.cab.group);
+    this.buildWorkLights();
 
     this.buildSpreaderAndRopes(config);
     this.setContainer(containerInstance);
@@ -135,8 +137,8 @@ export class SandboxScene {
       side: new THREE.PerspectiveCamera(40, aspect, 0.5, 2000),
     };
     this.cameras.orbit.position.set(-55, 45, 75);
-    this.cab.add(this.cameras.cab);
-    this.cameras.cab.position.set(-0.4, 0.45, 0);
+    this.cab.group.add(this.cameras.cab);
+    this.cameras.cab.position.copy(CAB_EYE);
     this.cameras.cab.rotation.order = 'YXZ';
   }
 
@@ -280,83 +282,34 @@ export class SandboxScene {
     return g;
   }
 
-  private buildCab(): { hoistStick: THREE.Object3D; trolleyStick: THREE.Object3D } {
-    const frameMat = mat(0x2d3135, 0.5, 0.5);
-    const glass = new THREE.MeshStandardMaterial({ color: 0x9fc4d8, transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.1, depthWrite: false });
-    const w = 3.2; // along x (facing direction)
-    const h = 2.6;
-    const d = 2.6;
-    // Roof and rear wall (solid), floor: rear half solid, front half glass.
-    const roof = box(w, 0.12, d, mat(0xe1e1dc, 0.6, 0.2));
-    roof.position.y = h / 2;
-    const rear = box(0.12, h, d, mat(0xe1e1dc, 0.6, 0.2));
-    rear.position.x = -w / 2;
-    // STS cabs have a glass floor so the operator can look straight down at the spreader.
-    const solidDepth = 0.5;
-    const floorSolid = box(solidDepth, 0.1, d, mat(0x4b4f54));
-    floorSolid.position.set(-w / 2 + solidDepth / 2, -h / 2, 0);
-    const floorGlass = new THREE.Mesh(new THREE.BoxGeometry(w - solidDepth, 0.04, d), glass);
-    floorGlass.position.set(solidDepth / 2, -h / 2, 0);
-    const floorFrame = box(0.08, 0.08, d, frameMat);
-    floorFrame.position.set(0.2, -h / 2, 0);
-    this.cab.add(floorFrame);
-    this.cab.add(roof, rear, floorSolid, floorGlass);
-    for (const [x, z] of [
-      [w / 2, d / 2],
-      [w / 2, -d / 2],
-      [-w / 2, d / 2],
-      [-w / 2, -d / 2],
-    ]) {
-      const post = box(0.1, h, 0.1, frameMat);
-      post.position.set(x, 0, z);
-      this.cab.add(post);
+  private buildWorkLights(): void {
+    // Floodlights under the trolley lighting the working area (spec §5.5 work lights).
+    for (const x of [-2, 2]) {
+      const light = new THREE.SpotLight(0xfff6e0, 0, 70, 0.5, 0.5, 1.2);
+      light.position.set(x, this.suspensionHeight - 0.4, 0);
+      light.target.position.set(x * 1.5, 0, 0);
+      this.trolley.add(light, light.target);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.25, 0.4), new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0x000000 }));
+      lamp.position.copy(light.position);
+      lamp.name = 'lamp';
+      light.userData.lamp = lamp;
+      this.trolley.add(lamp);
+      this.workLights.push(light);
     }
-    const front = new THREE.Mesh(new THREE.BoxGeometry(0.03, h, d), glass);
-    front.position.x = w / 2;
-    const sideA = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), glass);
-    sideA.position.z = d / 2;
-    const sideB = sideA.clone();
-    sideB.position.z = -d / 2;
-    this.cab.add(front, sideA, sideB);
-    // Seat and consoles with the two joysticks.
-    const seat = box(0.6, 0.5, 0.6, mat(0x222222));
-    seat.position.set(-1.15, -h / 2 + 0.35, 0);
-    this.cab.add(seat);
-    const makeConsole = (z: number) => {
-      const c = box(0.7, 0.6, 0.32, mat(0x50565c));
-      c.position.set(-0.45, -h / 2 + 0.35, z);
-      this.cab.add(c);
-      const stickPivot = new THREE.Group();
-      stickPivot.position.set(-0.3, -h / 2 + 0.66, z);
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.28, 10), mat(0x111111, 0.4, 0.3));
-      stick.position.y = 0.14;
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), mat(0xd23a1e, 0.4, 0.1));
-      knob.position.y = 0.3;
-      stickPivot.add(stick, knob);
-      this.cab.add(stickPivot);
-      return stickPivot;
-    };
-    // Joystick one (hoist) on the left hand, joystick two (trolley) on the right.
-    const hoistStick = makeConsole(-0.85);
-    const trolleyStick = makeConsole(0.85);
-    // Instrument panel under the front window.
-    const panel = box(0.5, 0.25, 0.45, mat(0x1b1e21, 0.4, 0.2));
-    panel.position.set(w / 2 - 0.35, -h / 2 + 0.2, -d / 2 + 0.3);
-    this.cab.add(panel);
-    // Cab hangs off the trolley on the +z side.
-    this.cab.position.set(1.0, this.suspensionHeight - 2.2, GIRDER_Z + 1.0);
-    this.trolley.add(this.cab);
-    return { hoistStick, trolleyStick };
+  }
+
+  setWorkLights(on: boolean): void {
+    for (const l of this.workLights) {
+      l.intensity = on ? 900 : 0;
+      const lamp = l.userData.lamp as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      lamp.material.emissive.setHex(on ? 0xfff2c8 : 0x000000);
+      lamp.material.emissiveIntensity = on ? 2 : 0;
+    }
   }
 
   private buildSpreaderAndRopes(config: CraneConfig): void {
-    const yellow = mat(0xf0b416, 0.55, 0.35);
-    const beam = box(2.4, config.structure.spreaderHeight, 12.2, yellow);
-    this.spreaderBeam = beam;
-    this.spreader.add(beam);
-    const head = box(2.0, 0.9, 3.2, mat(0x30353a, 0.5, 0.5));
-    head.position.y = config.structure.spreaderHeight / 2 + 0.45;
-    this.spreader.add(head);
+    this.spreaderParts = buildSpreader(config.structure.spreaderHeight, config.spreader.alignmentAssist);
+    this.spreader.add(this.spreaderParts.group);
 
     const ropeMat = mat(0x2a2a2a, 0.5, 0.8);
     this.sheaveOffsets.length = 0;
@@ -375,6 +328,7 @@ export class SandboxScene {
 
   setCraneConfig(config: CraneConfig): void {
     this.suspensionHeight = config.structure.suspensionHeight;
+    if (this.spreaderParts) this.spreaderParts.setFlippers(config.spreader.alignmentAssist);
   }
 
   setContainer(c: ContainerInstance): void {
@@ -391,7 +345,6 @@ export class SandboxScene {
     mesh.receiveShadow = true;
     this.containerMesh = mesh;
     this.container.add(mesh);
-    if (this.spreaderBeam) this.spreaderBeam.scale.z = length / 12.2;
   }
 
   resize(width: number, height: number): void {
@@ -402,7 +355,7 @@ export class SandboxScene {
   }
 
   /** Apply an interpolated render state. Read-only with respect to the simulation. */
-  update(state: CraneRenderState, input: CraneInput, windVelocity: { x: number; z: number }): void {
+  update(state: CraneRenderState, input: CraneInput, windVelocity: { x: number; z: number }, cab: Omit<CabControlsState, 'hoist' | 'trolleyX' | 'trolleyY'>, dt: number): void {
     this.crane.position.z = state.gantryPosition;
     this.trolley.position.x = state.trolleyPosition;
 
@@ -425,10 +378,12 @@ export class SandboxScene {
       spanBetween(rope, top, bottom);
     });
 
-    // Joystick handles mirror the operator's (filtered) command.
-    this.hoistStick.rotation.z = -input.hoist * 0.35;
-    this.trolleyStick.rotation.z = -input.trolleyVertical * 0.35;
-    this.trolleyStick.rotation.x = input.trolleyHorizontal * 0.35;
+    // Telescope and twistlocks; spreader status lights.
+    this.spreaderParts?.update(state.spreaderLength, state.twistlockProgress, cab.lamps);
+
+    // Joystick handles and console lamps mirror the operator's (filtered) command and the spreader.
+    this.cab.updateControls({ hoist: input.hoist, trolleyX: input.trolleyHorizontal, trolleyY: input.trolleyVertical, lamps: cab.lamps }, dt);
+    this.setWorkLights(cab.lamps.lights);
 
     // Windsock points downwind and fills with speed.
     const sock = this.windsock.getObjectByName('sock')!;
@@ -443,8 +398,117 @@ export class SandboxScene {
     side.lookAt(state.trolleyPosition, 24, state.gantryPosition);
   }
 
+  updateInstruments(data: InstrumentData): void {
+    this.cab.updateInstruments(data);
+  }
+
   /** Where the orbit camera should look. */
   focusPoint(state: CraneRenderState): THREE.Vector3 {
     return new THREE.Vector3(state.containerPosition.x, state.containerPosition.y + 6, state.containerPosition.z);
   }
 }
+
+interface SpreaderParts {
+  group: THREE.Group;
+  update(length: number, lockProgress: number, lamps: CabControlsState['lamps']): void;
+  setFlippers(fitted: boolean): void;
+}
+
+/**
+ * Telescopic container spreader: fixed centre section, telescoping end
+ * beams, four twistlocks that visibly turn, landing-guide flippers and
+ * status lights (green locked, amber landed, red unlocked).
+ */
+const buildSpreader = (height: number, flippersFitted: boolean): SpreaderParts => {
+  const group = new THREE.Group();
+  const yellow = mat(0xf0b416, 0.55, 0.35);
+  const dark = mat(0x30353a, 0.5, 0.5);
+  const steel = mat(0x8a9096, 0.4, 0.8);
+  const halfWidth = 1.219;
+
+  const centre = box(2.3, height, 5.2, yellow);
+  group.add(centre);
+  const head = box(2.0, 0.9, 3.2, dark);
+  head.position.y = height / 2 + 0.45;
+  group.add(head);
+  // Telescopic side beams (scaled to length) and end beams carrying the twistlocks.
+  const rails = [-0.95, 0.95].map((x) => {
+    const r = box(0.3, height * 0.7, 1, yellow);
+    r.position.x = x;
+    group.add(r);
+    return r;
+  });
+  const ends = [-1, 1].map((sz) => {
+    const e = new THREE.Group();
+    e.add(box(halfWidth * 2, height, 0.35, yellow));
+    e.userData.side = sz;
+    group.add(e);
+    return e;
+  });
+  const locks: THREE.Object3D[] = [];
+  const flippers: THREE.Object3D[] = [];
+  for (const e of ends) {
+    for (const sx of [-1, 1]) {
+      const housing = box(0.3, height + 0.05, 0.3, dark);
+      housing.position.x = sx * (halfWidth - 0.15);
+      e.add(housing);
+      // Twistlock head: an oblong key under the frame that turns 90° to lock.
+      const lock = new THREE.Group();
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.12, 4), steel);
+      cone.rotation.x = Math.PI;
+      cone.position.y = -0.06;
+      const key = box(0.08, 0.05, 0.18, steel);
+      key.position.y = -0.03;
+      lock.add(cone, key);
+      lock.position.set(sx * (halfWidth - 0.13), -height / 2, e.userData.side * 0.0);
+      locks.push(lock);
+      e.add(lock);
+      // Landing-guide flipper outside each corner.
+      const pivot = new THREE.Group();
+      const plate = box(0.04, 0.6, 0.4, dark);
+      plate.position.y = -0.3;
+      pivot.add(plate);
+      pivot.position.set(sx * (halfWidth + 0.04), -height / 2 + 0.1, e.userData.side * 0.1);
+      pivot.userData.sx = sx;
+      flippers.push(pivot);
+      e.add(pivot);
+    }
+  }
+  // Status lights on the headblock.
+  const lightMat = (c: number) => new THREE.MeshStandardMaterial({ color: c, emissive: 0x000000, roughness: 0.3 });
+  const lights = { locked: lightMat(0x2ee86b), landed: lightMat(0xffb020), unlocked: lightMat(0xff3b2a) };
+  const colors = { locked: 0x2ee86b, landed: 0xffb020, unlocked: 0xff3b2a };
+  (['locked', 'landed', 'unlocked'] as const).forEach((k, i) => {
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), lights[k]);
+    bulb.position.set(1.02, height / 2 + 0.6, -0.5 + i * 0.5);
+    group.add(bulb);
+  });
+
+  let fitted = flippersFitted;
+  const setFlippers = (f: boolean) => {
+    fitted = f;
+    flippers.forEach((p) => (p.visible = f));
+  };
+  setFlippers(flippersFitted);
+
+  return {
+    group,
+    setFlippers,
+    update(length, lockProgress, lamps) {
+      const half = length / 2;
+      for (const r of rails) {
+        r.scale.z = Math.max(length - 0.6, 0.1);
+      }
+      for (const e of ends) e.position.z = e.userData.side * (half - 0.175);
+      const turn = lockProgress * (Math.PI / 2);
+      for (const l of locks) l.rotation.y = turn;
+      // Flippers swing down while seeking a container and stow once locked on.
+      if (fitted) for (const p of flippers) p.rotation.z = (p.userData.sx as number) * (lamps.locked ? 1.4 : 0.15);
+      for (const k of ['locked', 'landed', 'unlocked'] as const) {
+        const on = lamps[k];
+        lights[k].emissive.setHex(on ? colors[k] : 0x000000);
+        lights[k].emissiveIntensity = on ? 2.5 : 0;
+      }
+    },
+  };
+};

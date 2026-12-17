@@ -43,7 +43,13 @@ const rendererPreference = (): RendererPreference => {
  * Stage 1 physics sandbox (spec §29 Stage 1, §32.3): a permanent development
  * environment that drives the production simulation modules.
  */
-export function SandboxApp() {
+export interface SandboxAppProps {
+  /** True while a menu overlay is open: the simulation is held paused. */
+  menuOpen?: boolean;
+  onOpenMenu?: () => void;
+}
+
+export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [settings, setSettings] = useState<SandboxSettings>(initialSettings);
   const [runtime, setRuntime] = useState<SandboxRuntime | null>(null);
@@ -65,6 +71,10 @@ export function SandboxApp() {
       rt.dispose();
     };
   }, []);
+
+  useEffect(() => {
+    runtime?.setPaused(menuOpen || paused);
+  }, [runtime, menuOpen, paused]);
 
   const update = useCallback((patch: Partial<SandboxSettings>) => setSettings((s) => ({ ...s, ...patch })), []);
 
@@ -164,6 +174,7 @@ export function SandboxApp() {
           ))}
         </div>
         <div className="seg">
+          {onOpenMenu && <button onClick={onOpenMenu}>Menu</button>}
           <button onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
           <button onClick={() => runtime?.hangAt(settings.targetCableLength)}>Reset load</button>
           <button onClick={() => setShowUi(!showUi)}>{showUi ? 'Hide panels' : 'Panels'}</button>
@@ -214,7 +225,7 @@ export function SandboxApp() {
         <VirtualJoystick label="Trolley / gantry" axes="both" onChange={trolleyJoystick} hints={{ up: 'SHIP', down: 'DOCK', left: 'L', right: 'R' }} />
       </div>
 
-      <div className="keys-hint">W/S trolley · A/D gantry · R/F hoist · X e-stop · C camera · P pause · drag in cab to look</div>
+      <div className="keys-hint">W/S trolley · A/D gantry · R/F hoist · X e-stop · C camera · P pause · Esc menu · drag in cab to look</div>
 
       {error && <div className="error">Renderer failed to start: {error}</div>}
     </div>

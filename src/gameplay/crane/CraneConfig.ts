@@ -78,6 +78,8 @@ export interface StructureConfig {
   spreaderMass: number;
   /** Height of the spreader frame, m. */
   spreaderHeight: number;
+  /** How far below quay level the spreader can reach (into a ship's holds), m. */
+  liftBelowQuay: number;
 }
 
 export interface SpreaderCapabilityConfig {
@@ -158,8 +160,8 @@ export const validateCraneConfig = (config: CraneConfig): string[] => {
   need(h.ratedLoadSpeedFactor <= 1, 'hoist.ratedLoadSpeedFactor must be <= 1');
   need(h.maxCableLength > h.minCableLength, 'hoist.maxCableLength must exceed minCableLength');
   need(
-    h.maxCableLength < config.structure.suspensionHeight,
-    'hoist.maxCableLength must be shorter than structure.suspensionHeight',
+    h.maxCableLength < config.structure.suspensionHeight + config.structure.liftBelowQuay,
+    'hoist.maxCableLength must be shorter than structure.suspensionHeight + liftBelowQuay',
   );
 
   need(isPositive(config.cable.axialStiffness), 'cable.axialStiffness must be > 0');
@@ -170,6 +172,7 @@ export const validateCraneConfig = (config: CraneConfig): string[] => {
   need(isPositive(config.structure.suspensionHeight), 'structure.suspensionHeight must be > 0');
   need(isPositive(config.structure.spreaderMass), 'structure.spreaderMass must be > 0');
   need(isPositive(config.structure.spreaderHeight), 'structure.spreaderHeight must be > 0');
+  need(isNonNegative(config.structure.liftBelowQuay), 'structure.liftBelowQuay must be >= 0');
 
   need([0, 1, 2, 3, 4].includes(config.antiSwayLevel), 'antiSwayLevel must be 0..4');
   return errors;

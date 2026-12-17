@@ -1,0 +1,45 @@
+{
+  "$comment": "Vessel classes (spec 10, 11.3). Gameplay balancing values in SI units; not real ship particulars.",
+  "classes": [
+    {
+      "id": "coastal-feeder",
+      "className": "Coastal Feeder",
+      "description": "Short-sea feeder: six 40 ft bays, nine rows on deck, seven in the holds.",
+      "bays": 6,
+      "deckRows": 9,
+      "holdRows": 7,
+      "holdTiers": 4,
+      "deckTiers": 4,
+      "outerRowDeckTiers": 3,
+      "reeferDeckTiers": 2,
+      "reeferHoldTiers": 0,
+      "stackWeightLimits": { "deck20": 60000, "deck40": 100000, "hold20": 110000, "hold40": 170000 },
+      "typicalUtilisation": 0.82
+    },
+    {
+      "id": "regional-carrier",
+      "className": "Regional Carrier",
+      "description": "Larger intra-regional ship: eight bays, eleven rows on deck, nine in the holds.",
+      "bays": 8,
+      "deckRows": 11,
+      "holdRows": 9,
+      "holdTiers": 5,
+      "deckTiers": 5,
+      "outerRowDeckTiers": 4,
+      "reeferDeckTiers": 3,
+      "reeferHoldTiers": 1,
+      "stackWeightLimits": { "deck20": 70000, "deck40": 120000, "hold20": 140000, "hold40": 210000 },
+      "typicalUtilisation": 0.86
+    }
+  ],
+  "ports": [
+    { "code": "XAPA", "name": "Port Arden" },
+    { "code": "XKEL", "name": "Kelmar" },
+    { "code": "XTSS", "name": "Tessaport" },
+    { "code": "XRVH", "name": "Ravensholm" },
+    { "code": "XCRV", "name": "Corvo Harbour" },
+    { "code": "XLDQ", "name": "Lindqvist" }
+  ],
+  "vesselNames": ["Northern Crest", "Arden Trader", "Sable Horizon", "Kestrel Bay", "Morning Tern", "Grey Petrel", "Ostara", "Valder Sound"],
+  "flags": ["Liberia", "Marshall Islands", "Malta", "Panama", "Singapore", "Norway"]
+}

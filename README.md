@@ -75,3 +75,8 @@ src/
 - **G** crane generations differ in speed, acceleration, braking and hoisting, and live upgrades apply
 
 Plus loop, math, configuration and safety checks (landing, slack rope, overload, emergency stop). Tests H to L belong to later stages and are listed as `todo`.
+
+## Deployment
+
+Pushes to `main` deploy to GitHub Pages via `.github/workflows/pages.yml`:
+https://iant89.github.io/PortCraneSimulator/

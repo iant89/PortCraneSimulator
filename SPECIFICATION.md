@@ -1402,3 +1402,132 @@ evolve throughout their career.
 ================================================================
                        END OF SPECIFICATION
 ================================================================
+================================================================
+32. ARCHITECTURAL DECISIONS AND SPECIFICATION RESOLUTION
+================================================================
+These decisions resolve ambiguities in the original
+specification.
+They are authoritative and override conflicting or
+duplicated requirements elsewhere in the document.
+
+32.1 CONTAINER STATE MACHINE
+Use one authoritative container lifecycle state machine.
+The canonical states are:
+SECURED
+UNLASHING
+CLEARED
+HOOKING
+HOOKED
+SUSPENDED
+IN_TRANSIT
+PLACED
+RELEASED
+AWAITING_TRUCK
+ON_TRUCK
+AWAITING_LOADING
+BEING_LOADED
+POSITIONED
+SECURING
+FULLY_SECURED
+Do not maintain separate conflicting container state lists.
+Maintain independent properties for:
+- Lashing status.
+- Spreader connection status.
+- Physical location.
+- Cargo assignment.
+- Damage condition.
+Physical placement and spreader release are separate
+operations.
+For example, a container can be physically placed on a
+truck while the spreader remains connected.
+Validate every state transition.
+
+32.2 CRANE BALANCE PARAMETERS
+The values in Section 19.3 are initial gameplay balancing
+targets.
+They are not immutable specifications or verified
+real-world crane performance specifications.
+All parameters must be configurable.
+Crane upgrades must modify the actual simulation.
+Include:
+- Maximum trolley speed.
+- Acceleration.
+- Braking acceleration.
+- Hoist speed.
+- Maximum lifting capacity.
+- Motor characteristics.
+- Anti-sway capability.
+- Spreader capability.
+Use consistent SI units.
+Allow balancing changes without modifying physics code.
+
+32.3 PHYSICS SANDBOX
+The Stage 1 physics environment must exist inside the
+main game project.
+It must use the exact same production simulation modules
+as the final game.
+Do not create a throwaway physics prototype.
+Include:
+- Functional crane.
+- Operator cab.
+- Two joysticks.
+- Suspended container.
+- Adjustable container mass.
+- Adjustable cable length.
+- Wind simulation.
+- Anti-sway controls.
+- Physics telemetry.
+- Frame-rate simulation.
+- Automated physics tests.
+Retain the sandbox as a permanent development environment.
+
+32.4 CRANE GENERATIONS AND ANTI-SWAY
+Generation 1: Legacy Mechanical
+Anti-sway Level 0: Manual.
+Generation 2: Refurbished
+Anti-sway Level 1: Basic assistance.
+Generation 3: Modern
+Anti-sway Level 2: Automatic stabilization.
+Generation 4: Advanced
+Anti-sway Level 3: Predictive control.
+Generation 5: Premium
+Anti-sway Level 4: Precision positioning.
+Anti-sway technology must also be independently upgradeable.
+Physical crane capabilities must limit the effectiveness
+of installed upgrades.
+Do not allow electronics upgrades to overcome structural,
+motor, braking, or lifting limitations.
+
+32.5 WEBGPU AND WEBGL PARITY
+WebGPU is the preferred high-fidelity renderer.
+WebGL is the compatibility renderer.
+Both must use the same:
+- Simulation.
+- Physics.
+- Gameplay logic.
+- Animation state.
+- Cargo systems.
+- Input systems.
+- Progression systems.
+WebGL may reduce:
+- Shadow quality.
+- Reflection quality.
+- Lighting complexity.
+- Particle counts.
+- Texture resolution.
+- Environmental detail.
+- Render resolution.
+WebGL must preserve the game's visual identity.
+Do not intentionally make the fallback look dramatically
+worse.
+Implement automatic quality selection and manual graphics
+settings.
+
+32.6 FINAL AUTHORITY
+Where an earlier section conflicts with this section,
+Section 32 takes precedence.
+Do not independently reinterpret these decisions.
+Implement them consistently throughout the project.
+================================================================
+                END OF SPECIFICATION RESOLUTION
+================================================================

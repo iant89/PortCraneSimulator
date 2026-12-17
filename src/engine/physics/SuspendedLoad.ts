@@ -104,6 +104,20 @@ export interface StepInputs {
   /** Air velocity at the load, m/s. */
   wind: Vec3;
   ground: GroundProperties;
+  /**
+   * Landing guides: while the body rests on its support, guide cones or
+   * flippers slide it toward this horizontal position and yaw (spreader
+   * seating onto corner castings). Omitted when nothing guides the body.
+   */
+  guide?: LandingGuide;
+}
+
+export interface LandingGuide {
+  x: number;
+  z: number;
+  yaw: number;
+  /** Maximum seating speed, m/s. */
+  maxSpeed: number;
 }
 
 const DOWN: Vec3 = { x: 0, y: -1, z: 0 };
@@ -221,6 +235,12 @@ export class SuspendedLoad {
         const k = (horizontalSpeed - dv) / horizontalSpeed;
         velocity = { x: velocity.x * k, y: velocity.y, z: velocity.z * k };
       }
+      if (inputs.guide) {
+        // Guides push the body sideways toward the seated position.
+        const g = inputs.guide;
+        const toward = (d: number) => Math.max(-g.maxSpeed, Math.min(g.maxSpeed, d / 0.2));
+        velocity = { x: toward(g.x - position.x), y: velocity.y, z: toward(g.z - position.z) };
+      }
     }
 
     // --- Twist about the cable axis ----------------------------------------
@@ -233,6 +253,10 @@ export class SuspendedLoad {
     if (grounded) {
       // Landed: the ground's friction arrests any twisting.
       yawRate *= Math.exp(-dt / 0.15);
+      if (inputs.guide) {
+        const err = inputs.guide.yaw - s.yaw;
+        yawRate = Math.max(-0.1, Math.min(0.1, err / 0.2));
+      }
     }
     const yaw = s.yaw + yawRate * dt;
 

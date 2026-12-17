@@ -33,7 +33,28 @@ export type KeyAction =
   | 'hoistLower'
   | 'emergencyStop'
   | 'spreaderLock'
-  | 'spreaderUnlock';
+  | 'spreaderUnlock'
+  | 'horn'
+  | 'workLights'
+  | 'wipers';
+
+/** Actions that fire once per key press rather than acting as held axes. */
+export const MOMENTARY_ACTIONS: readonly KeyAction[] = ['emergencyStop', 'spreaderLock', 'spreaderUnlock', 'horn', 'workLights', 'wipers'];
+
+export const KEY_ACTION_LABELS: Record<KeyAction, string> = {
+  trolleyForward: 'Trolley toward ship',
+  trolleyBack: 'Trolley toward dock',
+  gantryLeft: 'Gantry left',
+  gantryRight: 'Gantry right',
+  hoistRaise: 'Hoist raise',
+  hoistLower: 'Hoist lower',
+  emergencyStop: 'Emergency stop',
+  spreaderLock: 'Spreader lock',
+  spreaderUnlock: 'Spreader unlock',
+  horn: 'Horn (hold)',
+  workLights: 'Work lights',
+  wipers: 'Wipers',
+};
 
 export type KeyBindings = Record<KeyAction, string[]>;
 
@@ -48,30 +69,87 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   emergencyStop: ['KeyX'],
   spreaderLock: ['KeyL'],
   spreaderUnlock: ['KeyU'],
+  horn: ['KeyH'],
+  workLights: ['KeyG'],
+  wipers: ['KeyY'],
 };
+
+const BINDINGS_STORAGE_KEY = 'pcs.keyBindings.v1';
+
+/** Load saved bindings, falling back to defaults for anything missing or malformed. */
+export const loadKeyBindings = (storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): KeyBindings => {
+  const out: KeyBindings = structuredClone(DEFAULT_KEY_BINDINGS);
+  try {
+    const raw = storage?.getItem(BINDINGS_STORAGE_KEY);
+    if (!raw) return out;
+    const saved = JSON.parse(raw) as Partial<Record<KeyAction, unknown>>;
+    for (const action of Object.keys(out) as KeyAction[]) {
+      const codes = saved[action];
+      if (Array.isArray(codes) && codes.every((c) => typeof c === 'string')) out[action] = codes as string[];
+    }
+  } catch {
+    /* corrupt storage: keep defaults */
+  }
+  return out;
+};
+
+export const saveKeyBindings = (bindings: KeyBindings, storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage): void => {
+  try {
+    storage?.setItem(BINDINGS_STORAGE_KEY, JSON.stringify(bindings));
+  } catch {
+    /* storage unavailable (private mode): bindings last for this session */
+  }
+};
+
+/** Bind `code` as the primary key for `action`, removing it from any other action. */
+export const rebindKey = (bindings: KeyBindings, action: KeyAction, code: string): KeyBindings => {
+  const next = structuredClone(bindings);
+  for (const a of Object.keys(next) as KeyAction[]) next[a] = next[a].filter((c) => c !== code);
+  next[action] = [code, ...next[action].filter((c) => c !== code)].slice(0, 2);
+  return next;
+};
+
+/** Human-readable key name for a KeyboardEvent.code. */
+export const keyLabel = (code: string): string =>
+  code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow/, '↑').replace('↑Down', '↓').replace('↑Left', '←').replace('↑Right', '→').replace('↑Up', '↑');
 
 export class KeyboardSource implements InputSource {
   readonly id = 'keyboard';
   private readonly down = new Set<string>();
   private readonly listeners: Array<() => void> = [];
   onAction?: (action: KeyAction) => void;
+  onRelease?: (action: KeyAction) => void;
+  /** While set, the next key press is captured for rebinding instead of driving the crane. */
+  capture?: (code: string) => void;
 
   constructor(
     target: Window,
     public bindings: KeyBindings = DEFAULT_KEY_BINDINGS,
   ) {
     const onDown = (e: KeyboardEvent) => {
+      if (this.capture) {
+        e.preventDefault();
+        const cb = this.capture;
+        this.capture = undefined;
+        cb(e.code);
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const action = this.actionFor(e.code);
       if (!action) return;
       e.preventDefault();
-      if (!e.repeat && (action === 'emergencyStop' || action === 'spreaderLock' || action === 'spreaderUnlock')) {
-        this.onAction?.(action);
-      }
+      if (!e.repeat && MOMENTARY_ACTIONS.includes(action)) this.onAction?.(action);
       this.down.add(e.code);
     };
-    const onUp = (e: KeyboardEvent) => this.down.delete(e.code);
-    const onBlur = () => this.down.clear();
+    const onUp = (e: KeyboardEvent) => {
+      this.down.delete(e.code);
+      const action = this.actionFor(e.code);
+      if (action) this.onRelease?.(action);
+    };
+    const onBlur = () => {
+      this.down.clear();
+      this.onRelease?.('horn');
+    };
     target.addEventListener('keydown', onDown);
     target.addEventListener('keyup', onUp);
     target.addEventListener('blur', onBlur);
@@ -124,13 +202,31 @@ export class VirtualJoystickSource implements InputSource {
   }
 }
 
-/** Standard-mapping gamepad: left stick Y = hoist, right stick = trolley. */
+export type GamepadButtonAction = 'lock' | 'unlock' | 'estop';
+
+/**
+ * Standard-mapping gamepad: left stick Y = hoist, right stick = trolley.
+ * A = spreader lock, B = spreader unlock, Start = emergency stop.
+ */
 export class GamepadSource implements InputSource {
   readonly id = 'gamepad';
+  onButton?: (action: GamepadButtonAction) => void;
+  private wasPressed: boolean[] = [];
+  private static readonly BUTTONS: Array<[number, GamepadButtonAction]> = [
+    [0, 'lock'],
+    [1, 'unlock'],
+    [9, 'estop'],
+  ];
+
   read(): AxisValues {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return ZERO_AXES;
     const pad = Array.from(navigator.getGamepads()).find((p) => p && p.connected);
     if (!pad) return ZERO_AXES;
+    for (const [i, action] of GamepadSource.BUTTONS) {
+      const pressed = !!pad.buttons[i]?.pressed;
+      if (pressed && !this.wasPressed[i]) this.onButton?.(action);
+      this.wasPressed[i] = pressed;
+    }
     const ax = (i: number) => shapeAxis(pad.axes[i] ?? 0, 0.15);
     return { hoist: -ax(1), trolleyHorizontal: ax(2), trolleyVertical: -ax(3) };
   }

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SandboxApp } from './environments/physics-sandbox/SandboxApp';
+import { BerthApp } from './environments/ship-berth/BerthApp';
 import { MenuBackground } from './ui/menu/MenuBackground';
 import { MainMenu } from './ui/menu/MainMenu';
 import { PauseMenu } from './ui/menu/PauseMenu';
 import { SettingsScreen, type SettingsTab } from './ui/menu/SettingsScreen';
 import { applySettings, loadSettings, saveSettings, type UserSettings } from './ui/menu/settingsStore';
 
-type Route = 'main' | 'sandbox';
+type Route = 'main' | 'sandbox' | 'berth';
 type Overlay = null | 'pause' | 'settings';
 
 // Apply stored graphics and key bindings before any renderer or input system is created.
@@ -22,7 +23,11 @@ const initialSettings = (): UserSettings => {
  * (spec §32.3), reachable from the main menu.
  */
 export function App() {
-  const [route, setRoute] = useState<Route>('main');
+  // `?start=berth` / `?start=sandbox` skips the main menu (development and browser tests).
+  const [route, setRoute] = useState<Route>(() => {
+    const start = new URLSearchParams(window.location.search).get('start');
+    return start === 'berth' || start === 'sandbox' ? start : 'main';
+  });
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [tab, setTab] = useState<SettingsTab>('graphics');
   const [settings, setSettings] = useState<UserSettings>(initialSettings);
@@ -35,7 +40,7 @@ export function App() {
     saveSettings(s);
   }, []);
 
-  const inGame = route === 'sandbox';
+  const inGame = route !== 'main';
   const menuOpen = inGame && overlay !== null;
 
   useEffect(() => {
@@ -61,7 +66,8 @@ export function App() {
 
   return (
     <>
-      {inGame && <SandboxApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} />}
+      {route === 'sandbox' && <SandboxApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} />}
+      {route === 'berth' && <BerthApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} onExit={() => { setOverlay(null); setRoute('main'); }} />}
 
       {!inGame && (
         <div className="menu-root">
@@ -69,7 +75,7 @@ export function App() {
           {overlay === 'settings' ? (
             settingsScreen
           ) : (
-            <MainMenu onSandbox={() => { setOverlay(null); setRoute('sandbox'); }} onSettings={() => openSettings('graphics', 'main')} onControls={() => openSettings('controls', 'main')} />
+            <MainMenu onStartShift={() => { setOverlay(null); setRoute('berth'); }} onSandbox={() => { setOverlay(null); setRoute('sandbox'); }} onSettings={() => openSettings('graphics', 'main')} onControls={() => openSettings('controls', 'main')} />
           )}
         </div>
       )}

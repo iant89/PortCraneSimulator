@@ -89,6 +89,9 @@ export const MAIN_DECK_Y = 0.9;
 const SIDE_STRUCTURE = 1.5;
 /** Thickness of the cross-deck structure between bays. */
 const BULKHEAD = 0.9;
+/** Lashing bridge depth (along the ship) and height above the hatch covers. */
+export const LASHING_BRIDGE = 0.6;
+export const LASHING_BRIDGE_HEIGHT = 2.5;
 
 export interface VesselPlacement {
   /** x of the ship's port side shell (alongside the quay fenders). */
@@ -241,6 +244,13 @@ export class VesselGeometry {
     for (let b = 0; b <= v.bays; b++) {
       const z = this.firstBayZ + (b - 0.5) * BAY_PITCH;
       out.push({ id: `bulkhead-${b}`, kind: 'BULKHEAD', min: { x: hx0, y: this.holdFloorY, z: z - BULKHEAD / 2 }, max: { x: hx1, y: DECK_BASE_Y, z: z + BULKHEAD / 2 } });
+    }
+    // Lashing bridges between deck bays (lashing crew platforms, one tier high).
+    const d0 = this.rowX(0) - ROW_PITCH / 2;
+    const d1 = this.rowX(v.deckRows - 1) + ROW_PITCH / 2;
+    for (let b = 1; b < v.bays; b++) {
+      const z = this.firstBayZ + (b - 0.5) * BAY_PITCH;
+      out.push({ id: `lashing-bridge-${b}`, kind: 'HULL', min: { x: d0, y: DECK_BASE_Y, z: z - LASHING_BRIDGE / 2 }, max: { x: d1, y: DECK_BASE_Y + LASHING_BRIDGE_HEIGHT, z: z + LASHING_BRIDGE / 2 } });
     }
     // Hatch covers, one pontoon per bay.
     for (let b = 0; b < v.bays; b++) {

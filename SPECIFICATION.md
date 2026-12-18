@@ -1492,6 +1492,17 @@ Generation 4: Advanced
 Anti-sway Level 3: Predictive control.
 Generation 5: Premium
 Anti-sway Level 4: Precision positioning.
+Ship-to-shore crane types (boom configuration and size class):
+Generation 1: Articulated-Boom Panamax (13 rows).
+Generation 2: Raised-Boom Post-Panamax (18 rows).
+Generation 3: Super Post-Panamax (22 rows).
+Generation 4: Megamax 24-Row.
+Generation 5: Megamax 26-Row.
+Every crane has spring-applied holding brakes on the hoist,
+trolley and gantry drives (they release before motion, set after
+stopping, grip on an emergency stop and slip if overpowered) and a
+hoist emergency drum brake that trips on emergency stop, rope
+overspeed or brake slip.
 Anti-sway technology must also be independently upgradeable.
 Physical crane capabilities must limit the effectiveness
 of installed upgrades.

@@ -64,6 +64,11 @@ export interface Truck {
   timer: number;
   /** Why the driver is holding, if he is. */
   holding: string | null;
+  /** Horn blasts still to sound before the truck pulls out. */
+  honksLeft: number;
+  /** Blasts sounded so far (the renderer plays one per increment). */
+  honkCount: number;
+  honkTimer: number;
   path: PathPoint[];
   statics: { deck: StaticBox; chassis: StaticBox; cab: StaticBox };
 }
@@ -83,6 +88,8 @@ export interface TruckContext {
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const smooth = (t: number) => t * t * (3 - 2 * t);
+/** Seconds between horn blasts before a truck pulls out. */
+const HONK_INTERVAL = 0.75;
 const PLATE_LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 
 export class TruckSystem {
@@ -339,6 +346,9 @@ export class TruckSystem {
       laneEndS,
       timer: 0,
       holding: null,
+      honksLeft: 0,
+      honkCount: 0,
+      honkTimer: 0,
       path,
       statics: { deck: box('deck'), chassis: box('chassis'), cab: box('cab') },
     };
@@ -403,7 +413,17 @@ export class TruckSystem {
     for (const t of this.trucks) {
       if (t.state === 'GONE') continue;
       this.stepWork(t, dt);
-      if (t.state === 'INBOUND' || t.state === 'DEPARTING') this.drive(t, dt);
+      if (t.state === 'DEPARTING' && t.honksLeft > 0) {
+        // Three blasts of the horn, then the truck pulls out.
+        t.speed = 0;
+        t.braking = true;
+        t.honkTimer -= dt;
+        if (t.honkTimer <= 0) {
+          t.honksLeft--;
+          t.honkCount++;
+          t.honkTimer = HONK_INTERVAL;
+        }
+      } else if (t.state === 'INBOUND' || t.state === 'DEPARTING') this.drive(t, dt);
       else {
         t.speed = 0;
         t.braking = true;
@@ -448,6 +468,8 @@ export class TruckSystem {
 
   private depart(t: Truck): void {
     t.state = 'DEPARTING';
+    t.honksLeft = 3;
+    t.honkTimer = 0;
     this.emit('DEPARTED', t);
   }
 

@@ -255,6 +255,9 @@ export function SettingsScreen({ tab, onTab, settings, onChange, onBack, inGame 
             <Toggle label="Joystick direction labels" on={c.touchHints} onChange={(v) => setControls({ touchHints: v })} />
             <Toggle label="Vibration" hint="On lock, landing and impacts, where supported" on={c.haptics} onChange={(v) => setControls({ haptics: v })} />
 
+            <h3>Camera</h3>
+            <Toggle label="Camera cut scenes" hint="Cut to a truck as it pulls out; controls are locked while it plays" on={c.cutscenes} onChange={(v) => setControls({ cutscenes: v })} />
+
             <h3>Cab view</h3>
             <Slider label="Look sensitivity" value={c.lookSensitivity} min={0.4} max={2} step={0.1} onChange={(v) => setControls({ lookSensitivity: v })} format={(v) => `${v.toFixed(1)}×`} />
             <Toggle label="Invert vertical look" on={c.invertLook} onChange={(v) => setControls({ invertLook: v })} />

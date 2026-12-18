@@ -1,5 +1,5 @@
 import { PlacementSensor } from '../../ui/components/PlacementSensor';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { BerthRuntime, type BerthSnapshot } from './BerthRuntime';
 import { BERTH_SCENARIOS, type BerthScenario } from './scenarios';
 import type { TelemetrySnapshot } from '../shared/CraneRuntime';
@@ -114,6 +114,29 @@ function BerthSetup({ onStart, onBack }: { onStart: (s: BerthScenario, craneId: 
 }
 
 function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, conditions, onNextVessel }: BerthAppProps & { scenario: BerthScenario; craneId: string; conditions: ShiftConditions; onNextVessel: (hour: number) => void }) {
+  const [jobCollapsed, setJobCollapsed] = useState(false);
+  const [jobPos, setJobPos] = useState({ x: 0, y: 0 });
+  const jobDrag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number } | null>(null);
+  const onJobDragStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    jobDrag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: jobPos.x, oy: jobPos.y };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onJobDragMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = jobDrag.current;
+    if (!d || d.id !== e.pointerId) return;
+    // Keep the card's header on screen: clamp the offset to the viewport.
+    const card = e.currentTarget.parentElement!.getBoundingClientRect();
+    const dx = e.clientX - d.sx;
+    const dy = e.clientY - d.sy;
+    const baseX = card.left - jobPos.x;
+    const baseY = card.top - jobPos.y;
+    const x = Math.min(Math.max(d.ox + dx, 4 - baseX), window.innerWidth - card.width - 4 - baseX);
+    const y = Math.min(Math.max(d.oy + dy, 4 - baseY), window.innerHeight - 40 - baseY);
+    setJobPos({ x, y });
+  };
+  const onJobDragEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (jobDrag.current?.id === e.pointerId) jobDrag.current = null;
+  };
   const canvas = useRef<HTMLCanvasElement>(null);
   const [runtime, setRuntime] = useState<BerthRuntime | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
@@ -222,21 +245,42 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
       )}
 
       {job && (
-        <div className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''} ${placement?.verdict.guide ? 'sensing' : ''}`} aria-live="polite">
-          <div className="job-head">
-            <span>{berth?.phase === 'COMPLETE' ? 'PORT CALL COMPLETE' : `CMS · ${berth?.phase}`}</span>
+        <div
+          className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''} ${placement?.verdict.guide ? 'sensing' : ''} ${jobCollapsed ? 'collapsed' : ''}`}
+          style={{ '--jc-x': `${jobPos.x}px`, '--jc-y': `${jobPos.y}px` } as CSSProperties}
+          aria-live="polite"
+        >
+          <div
+            className="job-head"
+            onPointerDown={onJobDragStart}
+            onPointerMove={onJobDragMove}
+            onPointerUp={onJobDragEnd}
+            onPointerCancel={onJobDragEnd}
+          >
+            <span className="job-grip" aria-hidden="true">⠿</span>
+            <span className="job-title">{berth?.phase === 'COMPLETE' ? 'PORT CALL COMPLETE' : `CMS · ${berth?.phase}`}</span>
             {job.containerId && <b>{job.containerId}</b>}
+            <button
+              type="button"
+              className="job-toggle"
+              aria-label={jobCollapsed ? 'Expand job card' : 'Collapse job card'}
+              aria-expanded={!jobCollapsed}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setJobCollapsed((c) => !c)}
+            >
+              {jobCollapsed ? '▾' : '▴'}
+            </button>
           </div>
-          {(job.from || job.to) && (
+          {!jobCollapsed && (job.from || job.to) && (
             <div className="job-route">
               {job.from ?? '—'} <i>→</i> {job.to ?? '—'}
             </div>
           )}
-          <div className={`job-status ${placement ? (placement.verdict.ok ? 'ok' : 'bad') : ''}`}>
+          {!jobCollapsed && <div className={`job-status ${placement ? (placement.verdict.ok ? 'ok' : 'bad') : ''}`}>
             {placement ? (placement.verdict.ok ? `Release OK${placement.verdict.label ? `: ${placement.verdict.label}` : ''}` : placement.verdict.reason) : job.status}
-          </div>
-          {placement?.verdict.guide && <PlacementSensor guide={placement.verdict.guide} ok={placement.verdict.ok} />}
-          {berth && !showCrew && (
+          </div>}
+          {!jobCollapsed && placement?.verdict.guide && <PlacementSensor guide={placement.verdict.guide} ok={placement.verdict.ok} />}
+          {!jobCollapsed && berth && !showCrew && (
             <div className="job-signal">
               <SignalBadge signal={berth.signal} />
             </div>

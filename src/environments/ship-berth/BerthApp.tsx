@@ -1,0 +1,203 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BerthRuntime, type BerthSnapshot } from './BerthRuntime';
+import { BERTH_SCENARIOS, type BerthScenario } from './scenarios';
+import type { TelemetrySnapshot } from '../shared/CraneRuntime';
+import type { CameraMode } from '../shared/CraneScene';
+import type { RendererPreference } from '../../engine/rendering/createRenderer';
+import { CRANE_PRESETS, getCranePreset } from '../../gameplay/crane/cranePresets';
+import { OperatorHud } from '../../ui/components/OperatorHud';
+import { OperatorControls } from '../../ui/components/OperatorControls';
+import { ManifestPanel } from '../../ui/components/ManifestPanel';
+import { MenuBackground } from '../../ui/menu/MenuBackground';
+
+const rendererPreference = (): RendererPreference => {
+  const p = new URLSearchParams(window.location.search).get('renderer');
+  return p === 'webgl' || p === 'webgpu' ? p : 'auto';
+};
+
+export interface BerthAppProps {
+  menuOpen?: boolean;
+  onOpenMenu?: () => void;
+  /** Leave the berth from the setup screen. */
+  onExit?: () => void;
+}
+
+/** Ship berth (Stage 3): choose a port call and crane, then work the ship. */
+export function BerthApp(props: BerthAppProps) {
+  const params = new URLSearchParams(window.location.search);
+  const quick = BERTH_SCENARIOS.find((s) => s.id === params.get('call'));
+  const [setup, setSetup] = useState<{ scenario: BerthScenario; craneId: string } | null>(quick ? { scenario: quick, craneId: CRANE_PRESETS[2].id } : null);
+  if (!setup) return <BerthSetup onStart={(scenario, craneId) => setSetup({ scenario, craneId })} onBack={props.onExit} />;
+  return <BerthShift {...props} scenario={setup.scenario} craneId={setup.craneId} />;
+}
+
+function BerthSetup({ onStart, onBack }: { onStart: (s: BerthScenario, craneId: string) => void; onBack?: () => void }) {
+  const [scenario, setScenario] = useState(BERTH_SCENARIOS[0]);
+  const [craneId, setCraneId] = useState(CRANE_PRESETS[2].id);
+  return (
+    <div className="menu-root">
+      <MenuBackground />
+      <main className="menu-main berth-setup screen-in">
+        <p className="menu-eyebrow">Port Arden · Berth 2</p>
+        <h2>Port call</h2>
+        <div className="setup-list" role="radiogroup" aria-label="Port call">
+          {BERTH_SCENARIOS.map((s) => (
+            <button key={s.id} role="radio" aria-checked={s.id === scenario.id} className={`setup-option ${s.id === scenario.id ? 'on' : ''}`} onClick={() => setScenario(s)}>
+              <b>{s.label}</b>
+              <span>{s.description}</span>
+            </button>
+          ))}
+        </div>
+        <h2>Crane</h2>
+        <div className="setup-list compact" role="radiogroup" aria-label="Crane">
+          {CRANE_PRESETS.map((c) => (
+            <button key={c.id} role="radio" aria-checked={c.id === craneId} className={`setup-option ${c.id === craneId ? 'on' : ''}`} onClick={() => setCraneId(c.id)}>
+              <b>
+                Gen {c.generation} · {c.name}
+              </b>
+              <span>{c.description}</span>
+            </button>
+          ))}
+        </div>
+        <div className="setup-actions">
+          {onBack && (
+            <button className="menu-item" onClick={onBack}>
+              <span className="menu-item-label">Back</span>
+            </button>
+          )}
+          <button className="menu-item primary" onClick={() => onStart(scenario, craneId)} data-autofocus="">
+            <span className="menu-item-label">Start shift</span>
+          </button>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAppProps & { scenario: BerthScenario; craneId: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [runtime, setRuntime] = useState<BerthRuntime | null>(null);
+  const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
+  const [berth, setBerth] = useState<BerthSnapshot | null>(null);
+  const [camera, setCamera] = useState<CameraMode>('cab');
+  const [paused, setPaused] = useState(false);
+  const [showManifest, setShowManifest] = useState(() => window.innerWidth > 1200);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const rt = new BerthRuntime(getCranePreset(craneId), scenario);
+    rt.mount(canvas.current!, rendererPreference()).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    const unsub = rt.subscribe((t) => {
+      setTelemetry(t);
+      setBerth(rt.berthSnapshot());
+    });
+    setRuntime(rt);
+    if (new URLSearchParams(window.location.search).has('debug')) (window as unknown as { __pcs: BerthRuntime }).__pcs = rt;
+    return () => {
+      unsub();
+      rt.dispose();
+    };
+  }, [craneId, scenario]);
+
+  useEffect(() => {
+    runtime?.setPaused(menuOpen || paused);
+  }, [runtime, menuOpen, paused]);
+
+  const onCameraChange = (mode: CameraMode) => {
+    runtime?.setCameraMode(mode);
+    setCamera(mode);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.code === 'KeyP') setPaused((p) => !p);
+      if (e.code === 'KeyC') onCameraChange(camera === 'cab' ? 'orbit' : camera === 'orbit' ? 'side' : 'cab');
+      if (e.code === 'KeyM') setShowManifest((m) => !m);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const alerts = useMemo(() => {
+    if (!telemetry) return [];
+    const s = telemetry.state;
+    const out: string[] = [];
+    if (s.hoist.overload) out.push('OVERLOAD');
+    if (s.hoist.slackRope && s.container.attached) out.push('SLACK ROPE');
+    if (s.wind.speed > 18) out.push('HIGH WIND');
+    if (telemetry.stats.hiddenPause) out.push('PAUSED (TAB HIDDEN)');
+    else if (telemetry.stats.paused) out.push('PAUSED');
+    return out;
+  }, [telemetry]);
+
+  const op = telemetry?.operator;
+  const job = berth?.job;
+  const placement = telemetry?.state.placement;
+  const st = telemetry?.state.container.record.state;
+
+  return (
+    <div className={`sandbox berth ${showManifest ? 'manifest-open' : ''}`}>
+      <canvas ref={canvas} className="viewport" />
+
+      <header className="topbar">
+        <div className="brand">
+          PORT ARDEN <span>Berth 2 · {runtime?.ops.plan.identity.name}</span>
+        </div>
+        <div className="seg">
+          {(['cab', 'orbit', 'side'] as CameraMode[]).map((m) => (
+            <button key={m} className={camera === m ? 'on' : ''} onClick={() => onCameraChange(m)}>
+              {m === 'cab' ? 'Cab' : m === 'orbit' ? 'Orbit' : 'Side'}
+            </button>
+          ))}
+        </div>
+        <div className="seg">
+          {onOpenMenu && <button onClick={onOpenMenu}>Menu</button>}
+          <button onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
+          <button className={showManifest ? 'on' : ''} onClick={() => setShowManifest(!showManifest)}>
+            Manifest
+          </button>
+        </div>
+      </header>
+
+      {telemetry && op && (
+        <OperatorHud
+          state={telemetry.state}
+          shiftTime={op.shiftTime}
+          containersHandled={runtime?.ops.manifest.summary().completedTransfers ?? 0}
+          earnings={null}
+          crewClearance={st === 'SECURED' || st === 'UNLASHING' ? false : st === 'CLEARED' ? true : null}
+          shipProgress={berth?.progress ?? null}
+          alerts={alerts}
+        />
+      )}
+
+      {job && (
+        <div className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''}`} aria-live="polite">
+          <div className="job-head">
+            <span>{berth?.phase === 'COMPLETE' ? 'PORT CALL COMPLETE' : `CMS · ${berth?.phase}`}</span>
+            {job.containerId && <b>{job.containerId}</b>}
+          </div>
+          {(job.from || job.to) && (
+            <div className="job-route">
+              {job.from ?? '—'} <i>→</i> {job.to ?? '—'}
+            </div>
+          )}
+          <div className={`job-status ${placement ? (placement.verdict.ok ? 'ok' : 'bad') : ''}`}>
+            {placement ? (placement.verdict.ok ? `Release OK${placement.verdict.label ? `: ${placement.verdict.label}` : ''}` : placement.verdict.reason) : job.status}
+          </div>
+        </div>
+      )}
+
+      {showManifest && runtime && berth && (
+        <aside className="side right manifest-side">
+          <ManifestPanel manifest={runtime.ops.manifest} version={berth.manifestVersion} jobContainerId={job?.containerId ?? null} onClose={() => setShowManifest(false)} />
+        </aside>
+      )}
+
+      <OperatorControls runtime={runtime} telemetry={telemetry} camera={camera} extraHint="M manifest" />
+
+      {error && <div className="error">Renderer failed to start: {error}</div>}
+    </div>
+  );
+}

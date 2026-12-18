@@ -11,16 +11,17 @@ interface Entry {
 }
 
 export interface MainMenuProps {
+  onStartShift: () => void;
   onSandbox: () => void;
   onSettings: () => void;
   onControls: () => void;
 }
 
-export function MainMenu({ onSandbox, onSettings, onControls }: MainMenuProps) {
+export function MainMenu({ onStartShift, onSandbox, onSettings, onControls }: MainMenuProps) {
   const list = useRef<HTMLDivElement>(null);
   useMenuNav(list);
   const entries: Entry[] = [
-    { label: 'Start Shift', hint: 'Operate the quay crane', badge: 'Stage 6', disabled: true },
+    { label: 'Start Shift', hint: 'Work a container ship at the berth', badge: 'Stage 3', onSelect: onStartShift },
     { label: 'Continue Career', hint: 'Resume your progress', badge: 'Stage 8', disabled: true },
     { label: 'Crane Upgrades', hint: 'Cabs, spreaders, anti-sway', badge: 'Stage 8', disabled: true },
     { label: 'Career Statistics', hint: 'Containers, earnings, safety', badge: 'Stage 8', disabled: true },
@@ -45,7 +46,7 @@ export function MainMenu({ onSandbox, onSettings, onControls }: MainMenuProps) {
             disabled={e.disabled}
             aria-disabled={e.disabled}
             onClick={e.onSelect}
-            data-autofocus={e.label === 'Settings' ? '' : undefined}
+            data-autofocus={e.label === 'Start Shift' ? '' : undefined}
           >
             <span className="menu-item-label">{e.label}</span>
             <span className="menu-item-hint">{e.hint}</span>
@@ -53,7 +54,7 @@ export function MainMenu({ onSandbox, onSettings, onControls }: MainMenuProps) {
           </button>
         ))}
       </nav>
-      <footer className="menu-footer">v0.1 · Stage 1 build · WebGPU / WebGL2</footer>
+      <footer className="menu-footer">v0.3 · Stage 3 build · WebGPU / WebGL2</footer>
     </main>
   );
 }

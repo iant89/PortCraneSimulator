@@ -24,7 +24,10 @@ export type SpreaderRefusal =
   | 'EMERGENCY_STOP'
   | 'BUSY'
   | 'ALREADY_LOCKED'
-  | 'ALREADY_UNLOCKED';
+  | 'ALREADY_UNLOCKED'
+  | 'TELESCOPING'
+  | 'LOAD_ON_TOP'
+  | 'INVALID_PLACEMENT';
 
 export type SpreaderEvent =
   | { type: 'LANDED'; onContainer: boolean; impactSpeed: number }
@@ -36,7 +39,9 @@ export type SpreaderEvent =
   | { type: 'LOCK_REFUSED'; reason: SpreaderRefusal }
   | { type: 'UNLOCK_REFUSED'; reason: SpreaderRefusal }
   | { type: 'LIFTED'; containerId: string }
-  | { type: 'PLACED'; containerId: string; impactSpeed: number };
+  | { type: 'PLACED'; containerId: string; impactSpeed: number }
+  | { type: 'COLLISION'; containerId: string | null; impactSpeed: number; hitContainerId: string | null; hitStatic: string | null }
+  | { type: 'PLACEMENT_REJECTED'; containerId: string; reason: string };
 
 export const REFUSAL_TEXT: Record<SpreaderRefusal, string> = {
   NOT_LANDED: 'Spreader not landed',
@@ -49,6 +54,9 @@ export const REFUSAL_TEXT: Record<SpreaderRefusal, string> = {
   BUSY: 'Twistlocks already moving',
   ALREADY_LOCKED: 'Twistlocks already locked',
   ALREADY_UNLOCKED: 'Twistlocks already unlocked',
+  TELESCOPING: 'Spreader still telescoping to container length',
+  LOAD_ON_TOP: 'Container has cargo stacked on top',
+  INVALID_PLACEMENT: 'Invalid placement: release inhibited',
 };
 
 /** Horizontal alignment of the spreader over a container's corner castings. */
@@ -138,6 +146,12 @@ export interface SpreaderStepInputs {
   containerSize: ContainerSize | null;
   /** The container lifecycle allows hooking (cleared, released, on a trailer…). */
   containerHookable: boolean;
+  /** Spreader telescope has reached the container's length. */
+  telescopeReady?: boolean;
+  /** Something is stacked on the container's roof. */
+  loadOnTop?: boolean;
+  /** A landed, locked container may not be released here (spec §12.4). */
+  placementInvalid?: boolean;
 }
 
 export interface SpreaderMechanismState {
@@ -196,7 +210,9 @@ export class SpreaderSystem {
     if (!i.containerId || !i.alignment?.overContainer) return i.landed ? 'NO_CONTAINER' : 'NOT_LANDED';
     if (!i.landed) return 'NOT_LANDED';
     if (i.containerSize && !this.config.compatibleSizes.includes(i.containerSize)) return 'SIZE_INCOMPATIBLE';
+    if (i.telescopeReady === false) return 'TELESCOPING';
     if (!i.alignment.withinTolerance) return 'MISALIGNED';
+    if (i.loadOnTop) return 'LOAD_ON_TOP';
     if (!i.containerHookable) return 'NOT_CLEARED';
     return null;
   }
@@ -207,6 +223,7 @@ export class SpreaderSystem {
     if (t !== 'LOCKED') return 'BUSY';
     if (i.emergencyStop) return 'EMERGENCY_STOP';
     if (!i.landed) return 'UNDER_LOAD';
+    if (i.placementInvalid) return 'INVALID_PLACEMENT';
     return null;
   }
 

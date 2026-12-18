@@ -212,7 +212,8 @@ describe('spreader operation (spec §6)', () => {
     runFor(sim, 10);
     expect(sim.state.container.position.x).toBeCloseTo(placedAt.x, 6);
     expect(sim.state.container.position.y).toBeCloseTo(placedAt.y, 6);
-    expect(sim.state.loadClearance).toBeGreaterThan(3);
+    // Clearance is measured to whatever is below: here the released container roof.
+    expect(sim.state.loadClearance + sim.state.supportHeight).toBeGreaterThan(3);
   });
 
   it('connects without teleporting the container', () => {

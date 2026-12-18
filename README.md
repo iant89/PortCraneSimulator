@@ -2,7 +2,7 @@
 
 A browser-based ship-to-shore crane operator simulator built with React, TypeScript and Three.js (WebGPU with WebGL 2 fallback). The full design is in [SPECIFICATION.md](SPECIFICATION.md); section 32 is authoritative where it differs from earlier sections.
 
-This repository currently contains **Stage 1: Physics foundation** and **Stage 2: Operator cab and controls** (spec §29, §32): the production crane simulation, spreader and twistlock operation, a detailed operator cab with live instruments, and a sandbox to operate and test it all.
+This repository currently contains **Stage 1: Physics foundation**, **Stage 2: Operator cab and controls** and **Stage 3: Ship and cargo** (spec §29, §32): the production crane simulation, spreader and twistlock operation, a detailed operator cab with live instruments, a container ship at the berth with a real bay plan, cargo manifest and dependency rules, and a sandbox to operate and test it all.
 
 ## Running
 
@@ -14,7 +14,19 @@ npm run typecheck
 npm run build
 ```
 
-Add `?renderer=webgl` to the URL to force the WebGL 2 backend (default picks WebGPU when available).
+Add `?renderer=webgl` to the URL to force the WebGL 2 backend (default picks WebGPU when available). `?start=berth` (optionally with `&call=short|feeder|regional`) or `?start=sandbox` skips the main menu; `?debug` exposes the runtime as `window.__pcs`.
+
+## Ship berth (Stage 3)
+
+Main menu → **Start Shift** picks a port call and a crane generation, then puts you in the cab over a container ship at Port Arden, berth 2.
+
+- **The ship.** A generated vessel (coastal feeder or regional carrier, `src/gameplay/data/vessels.json`) with 40 ft bays, rows and tiers numbered like a real bay plan (bays 01/02/03 from the bow, rows 00/odd starboard/even port, tiers 02… in the hold and 82… on deck), holds under hatch covers, lashing bridges, forecastle and aft accommodation. Every hull surface the spreader can hit is a contact box.
+- **Cargo.** Nine ISO container types (20/40 ft standard, 40 ft high cube, reefers, open tops, tanks, flat racks) with ISO 6346 IDs and check digits, fictional lines, weights, destinations, cargo class and condition. Arrival stowage is generated for the ship's rotation so each port's cargo comes off without restows.
+- **Manifest** (Manifest button or M). Every container with location, type, weight, destination and clearance status; filter by ID, bay, row, tier, size, type, status and movement. It reads the same lifecycle objects the simulation uses, so it is always in sync.
+- **Crane management system.** Picks the next container (nearest bay, deck before hold, top down), sends the lashing crew, calls the hatch crew when hold cargo is next, and shows the job on the card, the cab display and a beacon over the box. You can only lock onto a container the crew has cleared; anything with cargo on top, or still lashed, is refused.
+- **Placement validation.** A landed container can only be released where it is allowed: discharged boxes in the quay transfer lanes, exports in their assigned slot, seated on the cones. Assigned position, dimensions, 20-on-40, supporting containers, stack height, stack weight, hatch state and reefer sockets are all checked; the reason shows on the job card and radio and UNLOCK is refused until it is fixed.
+- **Physics.** The crane simulation now works a cargo world of any number of containers: the load lands on whatever is below it (quay, hatch covers, other containers) and is stopped by anything beside it, with impacts logged as damage. Stacking cones seat a near-miss container onto its slot.
+- Until Stage 4 (ground crew) and Stage 5 (trucks), short timed stand-ins do the lashing, securing and hatch-cover work, and discharged boxes wait in the transfer lanes.
 
 ## Sandbox controls
 
@@ -60,12 +72,15 @@ src/
     antisway/                  AntiSwaySystem (levels 0-4)
     environment/               WindSystem (deterministic gusts)
     input/                     CraneInput, command filter, keyboard / joystick / gamepad sources, key bindings
-    cargo/                     ISO container types, ContainerLifecycle (the §32.1 state machine)
+    cargo/                     Container types and IDs, ContainerLifecycle (the §32.1 state machine), Vessel bay plan
+                               geometry, Stowage, CargoDependencySystem, CargoManifestSystem, CargoGenerator,
+                               ShipOperations (crane management system and placement rules)
     spreader/                  SpreaderSystem: alignment, landing guides, twistlocks, connection and release
-    simulation/                CraneSimulation (orchestrates one fixed step)
-    data/                      Balancing data: crane generations, anti-sway levels (JSON)
-  environments/shared          OperatorCab (3D cab model) and CabDisplays (live instrument screens)
+    simulation/                CraneSimulation (orchestrates one fixed step), CargoWorld (contact boxes, containers)
+    data/                      Balancing data: crane generations, anti-sway levels, vessel classes (JSON)
+  environments/shared          CraneScene and CraneRuntime (shared by every environment), OperatorCab, CabDisplays
   environments/physics-sandbox Sandbox scene, runtime and panels
+  environments/ship-berth      Berth scene (quay, ship, instanced containers), runtime, setup and UI
   ui/                          Shared UI components and styles
   tests/                       Vitest physics tests
 ```

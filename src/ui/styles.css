@@ -1297,3 +1297,327 @@ button {
     padding: 12px;
   }
 }
+
+/* ===== Stage 3: ship berth ================================================ */
+.berth-setup {
+  width: min(100%, 720px);
+  gap: 12px;
+}
+.berth-setup h2 {
+  margin: 8px 0 0;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.setup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.setup-list.compact .setup-option span {
+  display: none;
+}
+.setup-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 14px;
+  min-height: 44px;
+  background: rgba(18, 22, 27, 0.6);
+  border: 1px solid var(--panel-edge);
+  border-left: 3px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.setup-option b {
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+.setup-option span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.setup-option.on {
+  border-left-color: var(--amber);
+  background: rgba(255, 176, 32, 0.12);
+}
+.setup-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.setup-actions .menu-item {
+  flex: 1;
+  justify-content: center;
+}
+
+/* Crane management job card */
+.job-card {
+  position: absolute;
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  top: 110px;
+  width: min(340px, calc(100vw - 20px));
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  border-left: 3px solid var(--amber);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 6;
+}
+.job-card.done {
+  border-left-color: var(--green);
+}
+.job-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+.job-head b {
+  color: var(--text);
+  letter-spacing: 0.02em;
+  font-size: 12px;
+}
+.job-route {
+  margin-top: 4px;
+  color: #cfe9ff;
+}
+.job-route i {
+  color: var(--amber);
+  font-style: normal;
+  padding: 0 4px;
+}
+.job-status {
+  margin-top: 4px;
+  color: #7fffb0;
+}
+.job-status.bad {
+  color: #ff6a55;
+}
+
+/* Cargo manifest */
+.side.right.manifest-side {
+  width: 440px;
+  top: 160px;
+  bottom: 200px;
+}
+.manifest-open .cab-switches {
+  right: 460px;
+}
+.manifest {
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  font-family: var(--mono);
+  font-size: 11px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.manifest-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 8px 10px 4px;
+}
+.manifest-head b {
+  color: var(--amber);
+  letter-spacing: 0.06em;
+  display: block;
+}
+.manifest-head span {
+  color: var(--muted);
+  font-size: 10px;
+}
+.manifest-close {
+  border: 1px solid var(--panel-edge);
+  background: transparent;
+  border-radius: 4px;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+.manifest-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 0 10px 6px;
+}
+.manifest-stats div {
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 3px 6px;
+}
+.manifest-stats span {
+  font-size: 9px;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+}
+.manifest-stats b {
+  color: #7fffb0;
+  font-size: 13px;
+}
+.manifest-filters {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1fr;
+  gap: 4px;
+  padding: 0 10px 6px;
+}
+.manifest-filters input,
+.manifest-filters select {
+  min-width: 0;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--panel-edge);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 5px 6px;
+  font: inherit;
+  height: 30px;
+}
+@media (pointer: coarse) {
+  .manifest-filters input,
+  .manifest-filters select {
+    font-size: 16px; /* no zoom-on-focus in iOS Safari */
+  }
+}
+.manifest-filters select {
+  grid-column: span 2;
+}
+.manifest-table {
+  overflow-y: auto;
+  min-height: 80px;
+  -webkit-overflow-scrolling: touch;
+  border-top: 1px solid var(--panel-edge);
+}
+.manifest-row {
+  display: grid;
+  grid-template-columns: 112px 1fr 44px 42px 36px 74px;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 10px;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.manifest-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.manifest-row.head {
+  position: sticky;
+  top: 0;
+  background: #161b20;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  cursor: default;
+}
+.manifest-row.job {
+  background: rgba(60, 255, 138, 0.12);
+}
+.manifest-row.selected {
+  outline: 1px solid var(--amber);
+}
+.manifest-row .ok {
+  color: #7fffb0;
+}
+.manifest-row .warn {
+  color: var(--amber);
+}
+.manifest-row .dim {
+  color: var(--muted);
+}
+.manifest-more {
+  padding: 8px 10px;
+  color: var(--muted);
+}
+.manifest-detail {
+  border-top: 1px solid var(--panel-edge);
+  padding: 6px 10px 8px;
+  color: #cfe9ff;
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .job-card {
+    top: auto;
+    bottom: calc(232px + env(safe-area-inset-bottom, 0px));
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+  .berth .radio-toast {
+    bottom: calc(300px + env(safe-area-inset-bottom, 0px));
+  }
+  /* Manifest becomes a sheet over the scene; joysticks stay usable below it. */
+  .side.right.manifest-side {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    top: 48px;
+    bottom: calc(210px + env(safe-area-inset-bottom, 0px));
+    z-index: 20;
+  }
+  .manifest-open .cab-switches {
+    right: calc(10px + env(safe-area-inset-right, 0px));
+  }
+  .manifest-row {
+    grid-template-columns: 104px 1fr 38px 40px 0 70px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .job-card {
+    top: calc(82px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(380px, 52vw);
+    padding: 3px 8px;
+    font-size: 10px;
+  }
+  .job-head {
+    display: none;
+  }
+  .job-route,
+  .job-status {
+    margin-top: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Between the two joysticks, full height. */
+  .side.right.manifest-side {
+    top: calc(40px + env(safe-area-inset-top, 0px));
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    left: calc(130px + env(safe-area-inset-left, 0px));
+    right: calc(165px + env(safe-area-inset-right, 0px));
+    width: auto;
+  }
+  .manifest-stats {
+    display: none;
+  }
+  .manifest-filters {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .manifest-filters select {
+    grid-column: span 1;
+  }
+}

@@ -59,8 +59,38 @@ export function VirtualJoystick({ label, axes, onChange, hints, size = 150 }: Vi
     };
   }, []);
 
+  // Safety nets: a missed pointerup/cancel (iOS system gestures, app switch,
+  // lost capture) must never leave the stick latched or ignoring new touches.
+  useEffect(() => {
+    const endIfActive = (e: PointerEvent) => {
+      if (e.pointerId === pointer.current) release();
+    };
+    const endAny = () => {
+      if (pointer.current !== null) release();
+    };
+    const el = base.current;
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 0 || !el || !Array.from(e.touches).some((t) => el.contains(t.target as Node))) endAny();
+    };
+    window.addEventListener('pointerup', endIfActive);
+    window.addEventListener('pointercancel', endIfActive);
+    window.addEventListener('touchend', onTouchEnd);
+    window.addEventListener('touchcancel', endAny);
+    window.addEventListener('blur', endAny);
+    document.addEventListener('visibilitychange', endAny);
+    return () => {
+      window.removeEventListener('pointerup', endIfActive);
+      window.removeEventListener('pointercancel', endIfActive);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', endAny);
+      window.removeEventListener('blur', endAny);
+      document.removeEventListener('visibilitychange', endAny);
+      if (pointer.current !== null) onChange(0, 0);
+    };
+  }, [release, onChange]);
+
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (pointer.current !== null) return;
+    // A new touch always takes over; a stale pointer id must not lock the stick out.
     pointer.current = e.pointerId;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);

@@ -106,6 +106,17 @@ export class KeyboardSource implements InputSource {
       this.down.clear();
       this.onRelease?.('horn');
     };
+    // Browsers drop keyup for other keys while Meta/Cmd is held, and when the tab is hidden.
+    const onMeta = (e: KeyboardEvent) => {
+      if (e.key === 'Meta' && e.type === 'keyup') this.down.clear();
+      else if (e.metaKey && e.type === 'keydown' && e.key !== 'Meta') this.down.delete(e.code);
+    };
+    const onHidden = () => {
+      if (document.hidden) onBlur();
+    };
+    target.addEventListener('keyup', onMeta);
+    target.addEventListener('keydown', onMeta);
+    document.addEventListener('visibilitychange', onHidden);
     target.addEventListener('keydown', onDown);
     target.addEventListener('keyup', onUp);
     target.addEventListener('blur', onBlur);
@@ -113,6 +124,9 @@ export class KeyboardSource implements InputSource {
       () => target.removeEventListener('keydown', onDown),
       () => target.removeEventListener('keyup', onUp),
       () => target.removeEventListener('blur', onBlur),
+      () => target.removeEventListener('keyup', onMeta),
+      () => target.removeEventListener('keydown', onMeta),
+      () => document.removeEventListener('visibilitychange', onHidden),
     );
   }
 

@@ -161,13 +161,16 @@ export class VirtualJoystickSource implements InputSource {
   trolleyX = 0;
   trolleyY = 0;
   sensitivity = 1;
+  /** Centre dead zone (Controls setting; larger helps unsteady hands). */
+  deadZone = 0.06;
 
   read(): AxisValues {
     const s = this.sensitivity;
+    const dz = this.deadZone;
     return {
-      hoist: clamp(shapeAxis(this.hoist, 0.06) * s, -1, 1),
-      trolleyVertical: clamp(shapeAxis(this.trolleyY, 0.06) * s, -1, 1),
-      trolleyHorizontal: clamp(shapeAxis(this.trolleyX, 0.06) * s, -1, 1),
+      hoist: clamp(shapeAxis(this.hoist, dz) * s, -1, 1),
+      trolleyVertical: clamp(shapeAxis(this.trolleyY, dz) * s, -1, 1),
+      trolleyHorizontal: clamp(shapeAxis(this.trolleyX, dz) * s, -1, 1),
     };
   }
 }

@@ -229,7 +229,8 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
         onCameraChange(modes[(modes.indexOf(camera) + 1) % modes.length]);
       }
       if (e.code === 'KeyM') setShowManifest((m) => !m);
-      if (e.code === 'KeyG') setShowCrew((c) => !c);
+      // K, not G: G is the work-lights switch.
+      if (e.code === 'KeyK') setShowCrew((c) => !c);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -350,7 +351,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
         </aside>
       )}
 
-      <OperatorControls runtime={runtime} telemetry={telemetry} camera={camera} extraHint="M manifest · G crew" />
+      <OperatorControls runtime={runtime} telemetry={telemetry} camera={camera} extraHint="M manifest · K crew" alarms={alerts} />
 
       {error && <div className="error">Renderer failed to start: {error}</div>}
     </div>

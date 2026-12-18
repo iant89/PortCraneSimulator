@@ -2349,3 +2349,197 @@ button {
 .pay-slip .balance b {
   color: var(--amber);
 }
+
+/* Stage 9: accessibility, captions, frame meter --------------------------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Text size: scale every HUD and menu layer, never the 3D canvas. */
+.sandbox > :not(.viewport),
+.menu-root > :not(.menu-bg) {
+  zoom: var(--ui-scale, 1);
+}
+
+.row > span:first-child small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.25;
+}
+.row > span:first-child {
+  width: 200px;
+}
+.chips.compact {
+  gap: 6px;
+}
+.chips.compact .chip {
+  min-height: 40px;
+  padding: 6px 12px;
+}
+
+.captions {
+  position: absolute;
+  left: 50%;
+  bottom: calc(230px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  z-index: 12;
+  pointer-events: none;
+}
+.caption {
+  padding: 4px 12px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  font-size: 15px;
+  border-radius: 3px;
+  animation: caption-in 0.15s ease-out;
+}
+.caption.alert {
+  color: #ffd166;
+}
+@keyframes caption-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.fps-meter {
+  position: absolute;
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  top: calc(52px + env(safe-area-inset-top, 0px));
+  z-index: 30;
+  padding: 2px 8px;
+  font: 11px var(--mono);
+  color: #cfe;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.fps-meter b {
+  color: #7fff9f;
+}
+
+/* Left-handed layout: trolley stick on the left. */
+.controls-dock.swapped {
+  flex-direction: row-reverse;
+}
+
+/* Colour-blind-safe lamps (Okabe-Ito): colour plus shape and label. */
+.a11y-cb .lamp.on.green {
+  background: #56b4e9;
+  box-shadow: 0 0 8px #56b4e9;
+}
+.a11y-cb .lamp.on.amber {
+  background: #f0e442;
+  box-shadow: 0 0 8px #f0e442;
+}
+.a11y-cb .lamp.on.red {
+  background: #e69f00;
+  box-shadow: 0 0 8px #e69f00;
+}
+.a11y-cb .lamp.on.blue {
+  background: #ffffff;
+  box-shadow: 0 0 8px #ffffff;
+}
+.a11y-cb .spreader-indicator .lamp {
+  position: relative;
+  width: auto;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  font: 700 9px var(--mono);
+  font-style: normal;
+  color: #555;
+}
+.a11y-cb .spreader-indicator .lamp::after {
+  content: attr(data-shape) ' ' attr(data-label);
+}
+.a11y-cb .spreader-indicator .lamp.on {
+  color: #000;
+}
+.lamp-preview {
+  display: flex;
+  gap: 10px;
+  margin: 8px 0 4px;
+}
+.lamp-preview .lamp {
+  width: auto;
+  height: auto;
+  border-radius: 3px;
+  padding: 3px 8px;
+  font: 700 10px var(--mono);
+  color: #000;
+}
+.lamp-preview.safe .lamp::before {
+  content: attr(data-shape) ' ';
+}
+
+/* High contrast: opaque panels, pure white text, visible edges. */
+.a11y-contrast {
+  --panel: rgba(0, 0, 0, 0.96);
+  --panel-edge: rgba(255, 255, 255, 0.55);
+  --text: #ffffff;
+  --muted: #d0d6dc;
+  --amber: #ffc94a;
+}
+.a11y-contrast .hud > div,
+.a11y-contrast .panel,
+.a11y-contrast .radio-log,
+.a11y-contrast .radio-toast,
+.a11y-contrast .job-card,
+.a11y-contrast .switch,
+.a11y-contrast .spreader-indicator,
+.a11y-contrast .settings-body {
+  background: #000 !important;
+  border-color: rgba(255, 255, 255, 0.6) !important;
+}
+.a11y-contrast .switch.on {
+  background: var(--amber) !important;
+  color: #000;
+}
+.a11y-contrast .keys-hint {
+  color: #fff;
+  background: rgba(0, 0, 0, 0.85);
+}
+.a11y-contrast .joystick-base {
+  border: 2px solid rgba(255, 255, 255, 0.7);
+}
+
+/* Reduced motion: no transitions or looping animations anywhere. */
+.a11y-reduced-motion *,
+.a11y-reduced-motion *::before,
+.a11y-reduced-motion *::after {
+  animation-duration: 0.001s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001s !important;
+  scroll-behavior: auto !important;
+}
+
+@media (max-width: 900px), (max-height: 520px) {
+  .captions {
+    bottom: calc(190px + env(safe-area-inset-bottom, 0px));
+  }
+  .caption {
+    font-size: 13px;
+  }
+  .row > span:first-child {
+    width: 130px;
+  }
+}

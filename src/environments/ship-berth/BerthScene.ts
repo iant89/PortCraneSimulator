@@ -39,6 +39,8 @@ export class BerthScene extends CraneScene {
   private windowMat!: THREE.MeshStandardMaterial;
   private readonly shipLamps = new THREE.MeshStandardMaterial({ color: 0x777777, emissive: 0xffe6b8, emissiveIntensity: 0 });
   private readonly navLights: THREE.MeshStandardMaterial[] = [];
+  /** Quay, ship structure and scenery that never move (merged into few draws once built). */
+  private readonly statics = new THREE.Group();
 
   constructor(
     config: CraneConfig,
@@ -53,8 +55,10 @@ export class BerthScene extends CraneScene {
     sc.bottom = -120;
     sc.far = 420;
     this.sun.shadow.camera.updateProjectionMatrix();
+    this.scene.add(this.statics);
     this.buildQuay();
     this.buildShip();
+    this.batchStatic(this.statics);
     this.buildContainerInstances();
     this.gear = new LashingGear(ops.lashing, ops.hatches);
     this.scene.add(this.gear.group);
@@ -83,24 +87,28 @@ export class BerthScene extends CraneScene {
     this.wetSurfaces.push(concrete);
     const quay = box(QUAY_EDGE_X + 400, 8, 900, concrete);
     quay.position.set((QUAY_EDGE_X - 400) / 2, QUAY_TOP_Y - 4, 0);
-    this.scene.add(quay);
+    this.statics.add(quay);
     const cope = box(0.8, 0.5, 900, mat(0xdedcd2, 0.8, 0));
     cope.position.set(QUAY_EDGE_X - 0.4, QUAY_TOP_Y + 0.25, 0);
-    this.scene.add(cope);
+    this.statics.add(cope);
 
     this.waterMat = new THREE.MeshStandardMaterial({ color: 0x2b4f63, roughness: 0.18, metalness: 0.25 });
     const water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), this.waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.set(QUAY_EDGE_X + 1500, WATER_Y, 0);
     water.receiveShadow = true;
-    this.scene.add(water);
+    this.statics.add(water);
 
+    // One material per paint colour, so static batching can merge every line of a colour.
+    const paints = new Map<number, THREE.MeshStandardMaterial>();
     const paint = (x: number, z: number, w: number, d: number, color: number) => {
-      const l = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+      let pm = paints.get(color);
+      if (!pm) paints.set(color, (pm = new THREE.MeshStandardMaterial({ color, roughness: 0.8 })));
+      const l = new THREE.Mesh(new THREE.PlaneGeometry(w, d), pm);
       l.rotation.x = -Math.PI / 2;
       l.position.set(x, QUAY_TOP_Y + 0.01, z);
       l.receiveShadow = true;
-      this.scene.add(l);
+      this.statics.add(l);
     };
     // Crane rails.
     for (const x of [-15, 15]) paint(x, 0, 0.3, 900, 0x3c3c3c);
@@ -114,7 +122,7 @@ export class BerthScene extends CraneScene {
     asphalt.rotation.x = -Math.PI / 2;
     asphalt.position.set(road, QUAY_TOP_Y + 0.005, 0);
     asphalt.receiveShadow = true;
-    this.scene.add(asphalt);
+    this.statics.add(asphalt);
     for (const x of [road - 4.3, road + 4.3]) paint(x, 0, 0.15, 900, 0xf2f2ea);
     for (let z = -440; z < 440; z += 12) paint(road, z, 0.15, 6, 0xe8b21c);
     // Bollards and fenders along the quay edge.
@@ -124,10 +132,10 @@ export class BerthScene extends CraneScene {
     for (let z = -120; z <= 120; z += 20) {
       const b = new THREE.Mesh(bollard, black);
       b.position.set(QUAY_EDGE_X - 1.2, QUAY_TOP_Y + 0.4, z);
-      this.scene.add(b);
+      this.statics.add(b);
       const f = new THREE.Mesh(fender, black);
       f.position.set(QUAY_EDGE_X + 0.6, QUAY_TOP_Y - 1.6, z + 10);
-      this.scene.add(f);
+      this.statics.add(f);
     }
     // Container yard beyond the backreach (scenery).
     const colors = [0x1f5d8c, 0xb5332e, 0x2f7d4a, 0xd88b1f, 0x6b6f75, 0x7a2f8c, 0x2b8c8c];
@@ -150,10 +158,10 @@ export class BerthScene extends CraneScene {
       }
     }
     yard.count = i;
-    this.scene.add(yard);
+    this.statics.add(yard);
     const shed = box(30, 12, 80, mat(0xc9c6bc, 0.85, 0.1));
     shed.position.set(-110, 6, -20);
-    this.scene.add(shed);
+    this.statics.add(shed);
   }
 
   // ---------------------------------------------------------------------------
@@ -203,11 +211,11 @@ export class BerthScene extends CraneScene {
   private buildShip(): void {
     const g = this.ops.geometry;
     const hull = this.hullOutline(0.06);
-    this.scene.add(this.extrudePlan(hull, g.keelY, WATER_Y + 0.8, mat(0x7a2620, 0.7, 0.1)));
-    this.scene.add(this.extrudePlan(hull, WATER_Y + 0.8, HULL_TOP - 0.01, mat(0x1c2c40, 0.55, 0.25)));
+    this.statics.add(this.extrudePlan(hull, g.keelY, WATER_Y + 0.8, mat(0x7a2620, 0.7, 0.1)));
+    this.statics.add(this.extrudePlan(hull, WATER_Y + 0.8, HULL_TOP - 0.01, mat(0x1c2c40, 0.55, 0.25)));
     // Forecastle and poop deck.
     const bow = hull.filter(([, z]) => z <= g.cargoMinZ - 3.9);
-    this.scene.add(this.extrudePlan(bow, HULL_TOP - 0.01, 7, mat(0x1c2c40, 0.55, 0.25)));
+    this.statics.add(this.extrudePlan(bow, HULL_TOP - 0.01, 7, mat(0x1c2c40, 0.55, 0.25)));
     const deckGrey = mat(0x6f7a73, 0.8, 0.2);
     this.wetSurfaces.push(deckGrey);
     const coaming = mat(0x55615a, 0.75, 0.3);
@@ -221,7 +229,7 @@ export class BerthScene extends CraneScene {
       const bottom = Math.max(b.min.y, b.kind === 'FLOOR' ? b.max.y - 0.5 : b.id.startsWith('wing') ? WATER_Y : b.min.y);
       const m = box(b.max.x - b.min.x, top - bottom, b.max.z - b.min.z, material);
       m.position.set((b.min.x + b.max.x) / 2, (top + bottom) / 2, (b.min.z + b.max.z) / 2);
-      this.scene.add(m);
+      this.statics.add(m);
     }
     // Folding hatch covers: two panels per hold, hinged at their outer bottom edges.
     const hatchMat = mat(0x34503f, 0.65, 0.3);
@@ -243,7 +251,8 @@ export class BerthScene extends CraneScene {
           rib.position.set((k * width) / 5.5, depth + 0.04, (dir * half) / 2);
           pivot.add(rib);
         }
-        this.scene.add(pivot);
+        this.statics.add(pivot);
+        this.batchStatic(pivot);
         return pivot;
       }) as [THREE.Group, THREE.Group];
       this.hatchPanels.push(panels);
@@ -290,26 +299,26 @@ export class BerthScene extends CraneScene {
     })();
     const accommodation = box(sx - px - 4, 18, 13, windows);
     accommodation.position.set((px + sx) / 2, HULL_TOP + 9, z1 + 8.5);
-    this.scene.add(accommodation);
+    this.statics.add(accommodation);
     const bridge = box(g.beam + 2, 3.2, 7, white);
     bridge.position.set((px + sx) / 2, HULL_TOP + 19.6, z1 + 6.5);
-    this.scene.add(bridge);
+    this.statics.add(bridge);
     const glass = box(g.beam + 2.05, 1.2, 0.2, mat(0x1d2c3a, 0.2, 0.6));
     glass.position.set((px + sx) / 2, HULL_TOP + 20, z1 + 2.95);
-    this.scene.add(glass);
+    this.statics.add(glass);
     const funnel = box(5, 10, 5, white);
     funnel.position.set((px + sx) / 2, HULL_TOP + 23, z1 + 19);
-    this.scene.add(funnel);
+    this.statics.add(funnel);
     const band = box(5.05, 2, 5.05, mat(0xb5332e, 0.6, 0.2));
     band.position.set((px + sx) / 2, HULL_TOP + 26, z1 + 19);
-    this.scene.add(band);
+    this.statics.add(band);
     const poop = box(g.beam - 2.4, 0.8, g.sternZ - z1 - 1, mat(0x6f7a73, 0.8, 0.2));
     poop.position.set((px + sx) / 2, HULL_TOP + 0.4, (z1 + g.sternZ) / 2);
-    this.scene.add(poop);
+    this.statics.add(poop);
     // Mast on the forecastle.
     const mast = box(0.4, 12, 0.4, white);
     mast.position.set(g.centreX, 13, g.cargoMinZ - 10);
-    this.scene.add(mast);
+    this.statics.add(mast);
     // Deck floodlights on the accommodation front and the foremast.
     for (const [x, y, z] of [
       [px + 3, HULL_TOP + 18.2, z1 + 1.6],
@@ -319,7 +328,7 @@ export class BerthScene extends CraneScene {
       const lamp = box(1.2, 0.5, 0.6, this.shipLamps);
       lamp.castShadow = false;
       lamp.position.set(x, y, z);
-      this.scene.add(lamp);
+      this.statics.add(lamp);
     }
     // Navigation lights: masthead white, port red, starboard green.
     const nav = (color: number, x: number, y: number, z: number) => {
@@ -327,7 +336,7 @@ export class BerthScene extends CraneScene {
       this.navLights.push(m);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 8), m);
       bulb.position.set(x, y, z);
-      this.scene.add(bulb);
+      this.statics.add(bulb);
     };
     nav(0xffffff, g.centreX, 19.3, g.cargoMinZ - 10);
     nav(0xff2a1a, px - 1, HULL_TOP + 20, z1 + 4);
@@ -352,7 +361,7 @@ export class BerthScene extends CraneScene {
     // On the port bow, facing the quay.
     board.position.set(g.placement.portSideX - 0.1, 0.2, g.cargoMinZ - 2);
     board.rotation.y = -Math.PI / 2;
-    this.scene.add(board);
+    this.statics.add(board);
   }
 
   // ---------------------------------------------------------------------------
@@ -439,7 +448,7 @@ export class BerthScene extends CraneScene {
   }
 
   /** Trucks: create figures as they are dispatched, pose them, and carry their boxes. */
-  private updateTrucks(): void {
+  private updateTrucks(dt: number): void {
     const ts = this.ops.trucks;
     for (const t of ts.trucks) {
       let f = this.truckFigures.get(t.id);
@@ -456,7 +465,7 @@ export class BerthScene extends CraneScene {
         this.truckFigures.set(t.id, f);
         this.scene.add(f.group);
       }
-      f.update(t, ts);
+      f.update(t, ts, dt);
       if (t.cargoId && t.speed > 0) {
         const c = this.ops.world.get(t.cargoId);
         if (c) this.placeContainer(c);
@@ -532,7 +541,7 @@ export class BerthScene extends CraneScene {
       aft.rotation.x = a;
     });
 
-    this.updateTrucks();
+    this.updateTrucks(dt);
 
     // Lashing gear and the crew.
     this.gear.update();

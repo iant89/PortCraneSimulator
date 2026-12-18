@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { lampColor } from '../../engine/accessibility/accessibility';
 import { CabDisplays, type InstrumentData } from './CabDisplays';
 
 /**
@@ -328,7 +329,7 @@ export class OperatorCab {
       { id: 'locked', color: 0x2ee86b, x: -0.08, zOff: -0.05 },
       { id: 'unlocked', color: 0xff3b2a, x: -0.08, zOff: 0.0 },
       { id: 'landed', color: 0xffb020, x: -0.08, zOff: 0.05 },
-      { id: 'aligned', color: 0x37a6ff, x: -0.02, zOff: 0.05 },
+      { id: 'aligned', color: 0x3aa0ff, x: -0.02, zOff: 0.05 },
       { color: 0x888888, x: -0.02, zOff: -0.05, kind: 'switch' },
       { color: 0x888888, x: -0.02, zOff: 0.0, kind: 'switch' },
     ]);
@@ -403,6 +404,16 @@ export class OperatorCab {
     this.group.add(this.interiorLight);
   }
 
+  /** Colour-blind-safe lamp colours (accessibility setting); the console's layout and labels are unchanged. */
+  setLampPalette(safe: boolean): void {
+    for (const role of ['locked', 'unlocked', 'landed', 'aligned'] as const) {
+      const lamp = this.lamps.get(role);
+      if (!lamp) continue;
+      lamp.on.setHex(lampColor(role, safe));
+      lamp.material.color.setHex(lampColor(role, safe));
+    }
+  }
+
   /** Mirror the operator's filtered commands on the physical joysticks and lamps. */
   updateControls(c: CabControlsState, dt: number): void {
     this.hoistStick.rotation.z = -c.hoist * 0.35;
@@ -410,7 +421,8 @@ export class OperatorCab {
     this.trolleyStick.rotation.x = c.trolleyX * 0.35;
     for (const [id, lamp] of this.lamps) {
       const on = c.lamps[id];
-      lamp.material.emissive.copy(on ? lamp.on : new THREE.Color(0x000000));
+      if (on) lamp.material.emissive.copy(lamp.on);
+      else lamp.material.emissive.setRGB(0, 0, 0);
       lamp.material.emissiveIntensity = on ? 1.6 : 0;
     }
     this.setLights(c.lamps.lights);

@@ -152,6 +152,10 @@ export class EnvironmentView {
   /** 0 in daylight … 1 at night (for emissive lamps elsewhere in the scene). */
   darkness = 0;
   readonly headlightsOn = { value: false };
+  /** Lightning flash brightness multiplier (reduced to a glimmer with reduced motion / flashing). */
+  flashScale = 1;
+  /** Sky reflections: a small scene of the current sky, filtered into an environment map now and then. */
+  private reflection: { scene: THREE.Scene; ground: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>; pmrem: THREE.PMREMGenerator; target: THREE.RenderTarget | null; timer: number; darkness: number } | null = null;
 
   constructor(private readonly o: EnvironmentViewOptions) {
     const preset = effectiveGraphics(getActiveGraphics()).resolved;
@@ -380,6 +384,64 @@ export class EnvironmentView {
     this.water = { m, normal };
   }
 
+  private snapToShadowTexels(p: THREE.Vector3, dir: THREE.Vector3): void {
+    const cam = this.o.sun.shadow.camera;
+    const texel = (cam.right - cam.left) / Math.max(this.o.sun.shadow.mapSize.x, 1);
+    if (!(texel > 0)) return;
+    // Light-space basis: right and up perpendicular to the light direction.
+    const right = TMP_C.set(0, 1, 0).cross(dir);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    const up = TMP_D.copy(dir).cross(right).normalize();
+    const r = p.dot(right);
+    const u = p.dot(up);
+    const d = p.dot(dir);
+    const rs = Math.round(r / texel) * texel;
+    const us = Math.round(u / texel) * texel;
+    p.copy(right).multiplyScalar(rs).addScaledVector(up, us).addScaledVector(dir, d);
+  }
+
+  /**
+   * Image-based reflections (Graphics › Reflections). Re-filters the sky
+   * into an environment map every few seconds, or at once when the light
+   * changes a lot (dusk, a squall), so wet decks, glass and paint pick up
+   * the sky's real colour. The sky colours are already exposure-adapted,
+   * so the reflections follow day and night with no extra calibration.
+   */
+  updateReflections(renderer: THREE.WebGPURenderer, dt: number): void {
+    const scene = this.o.scene;
+    if (!this.reflection) {
+      const envScene = new THREE.Scene();
+      // Same geometry and material as the visible sky, so it always matches.
+      envScene.add(new THREE.Mesh(this.sky.geometry, this.sky.material));
+      const ground = new THREE.Mesh(new THREE.CircleGeometry(800, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3a3d3f, fog: false }));
+      ground.position.y = -40;
+      envScene.add(ground);
+      this.reflection = { scene: envScene, ground, pmrem: new THREE.PMREMGenerator(renderer), target: null, timer: Infinity, darkness: -1 };
+    }
+    const r = this.reflection;
+    r.timer += dt;
+    const changed = Math.abs(this.darkness - r.darkness) > 0.08;
+    if (r.timer < 6 && !changed && r.target) return;
+    r.timer = 0;
+    r.darkness = this.darkness;
+    // The ground below the horizon: quay concrete and sea, as lit as the sky is bright.
+    const day = 1 - this.darkness;
+    r.ground.material.color.setRGB(0.03 + 0.17 * day, 0.035 + 0.18 * day, 0.04 + 0.19 * day, THREE.SRGBColorSpace);
+    const next = r.pmrem.fromScene(r.scene, 0.02, 1, 1000);
+    scene.environment = next.texture;
+    scene.environmentIntensity = 0.55;
+    r.target?.dispose();
+    r.target = next;
+  }
+
+  clearReflections(): void {
+    if (!this.reflection?.target) return;
+    this.o.scene.environment = null;
+    this.reflection.target.dispose();
+    this.reflection.target = null;
+  }
+
   /** Real-world intensity (cd) to three.js units at the current adaptation. */
   candela(cd: number): number {
     return cd * this.lightScale;
@@ -406,16 +468,21 @@ export class EnvironmentView {
     // At night the directional light becomes faint moonlight from the south-west.
     const dir = up ? TMP_B.set(sd.x, Math.max(sd.y, 0.05), sd.z) : TMP_B.set(-0.4, 0.6, 0.5);
     dir.normalize();
+    // The shadow camera follows the crane along the quay, snapped to whole shadow-map texels
+    // so the shadows of fixed things do not crawl as the gantry travels.
     sun.target.position.set(10, this.o.groundY, pose.gantryZ);
+    this.snapToShadowTexels(sun.target.position, dir);
     sun.position.copy(sun.target.position).addScaledVector(dir, 200);
     const warm = smoothstep(0, 25, s.sun.elevationDeg);
     if (up) sun.color.setRGB(1, 0.62 + 0.33 * warm, 0.38 + 0.5 * warm);
     else sun.color.setRGB(0.62, 0.7, 0.95);
     sun.intensity = up ? s.light.directLux * this.lightScale : 0.002 * (1 - s.weather.cloudCover) * this.lightScale * 4000;
     sun.shadow.autoUpdate = s.light.sunShadows;
-    const flash = s.flash;
+    const flash = s.flash * this.flashScale;
     const hemi = this.o.hemi;
-    hemi.intensity = Math.max(s.light.skyLux * this.lightScale * 1.5, 0.035) + flash * 3;
+    // With sky reflections on, the environment map supplies part of the ambient light.
+    const ambientShare = this.reflection?.target ? 1 - 0.25 * (1 - this.darkness) : 1;
+    hemi.intensity = Math.max(s.light.skyLux * this.lightScale * 1.5, 0.035) * ambientShare + flash * 3;
 
     // --- Sky colours (a few times a second, or at once during lightning).
     this.skyTimer += dt;
@@ -569,7 +636,7 @@ export class EnvironmentView {
     const twilight = Math.max(0, 1 - Math.abs(el - 1) / 12);
     const cloud = s.weather.cloudCover;
     const fogK = smoothstep(4000, 250, s.weather.visibility);
-    const flash = s.flash;
+    const flash = s.flash * this.flashScale;
     const nightGlow = s.light.floodlights.DOCK ? 1 : 0;
 
     // Zenith and horizon colours through the day (sRGB).
@@ -627,6 +694,7 @@ const srgbToLinear = (c: number) => {
 const TMP_A = new THREE.Vector3();
 const TMP_B = new THREE.Vector3();
 const TMP_C = new THREE.Vector3();
+const TMP_D = new THREE.Vector3();
 const TMP_COL_A = new THREE.Color();
 const TMP_COL_B = new THREE.Color();
 const TMP_COL_C = new THREE.Color();

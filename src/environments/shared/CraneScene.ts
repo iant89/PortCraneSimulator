@@ -7,6 +7,8 @@ import { CAB_EYE, OperatorCab, type CabControlsState } from './OperatorCab';
 import type { InstrumentData } from './CabDisplays';
 import { EnvironmentView } from './EnvironmentView';
 import type { EnvironmentSystem } from '../../gameplay/environment/EnvironmentSystem';
+import { mergeStaticChildren } from '../../engine/rendering/staticBatching';
+import { lampColor, type AccessibilitySettings } from '../../engine/accessibility/accessibility';
 
 /**
  * Shared crane scene: sky, sun, the quay crane with its trolley, operator
@@ -33,10 +35,13 @@ export const box = (w: number, h: number, d: number, material: THREE.Material) =
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
+const TMP_TOP = new THREE.Vector3();
+const TMP_BOTTOM = new THREE.Vector3();
+const TMP_DIR = new THREE.Vector3();
 
 /** Position and orient a unit-height cylinder so it spans a → b. */
 const spanBetween = (mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3) => {
-  const dir = new THREE.Vector3().subVectors(b, a);
+  const dir = TMP_DIR.subVectors(b, a);
   const len = dir.length();
   mesh.position.copy(a).addScaledVector(dir, 0.5);
   mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
@@ -111,6 +116,11 @@ export abstract class CraneScene {
   /** Cab-camera look offsets controlled by the inspection drag (radians). */
   cabYaw = 0.1;
   cabPitch = -1.45;
+  /** Cab sway on its hangers and drive vibration (off with reduced motion). */
+  private motion = true;
+  private readonly sway = { lastTrolley: NaN, lastGantry: NaN, vt: 0, vg: 0, at: 0, ag: 0, roll: 0, rollRate: 0, pitch: 0, pitchRate: 0, t: 0 };
+  /** Meshes before / after static batching (performance telemetry). */
+  batching = { before: 0, after: 0 };
 
   constructor(config: CraneConfig, containerInstance: ContainerInstance) {
     this.suspensionHeight = config.structure.suspensionHeight;
@@ -375,6 +385,80 @@ export abstract class CraneScene {
     this.environment = env;
     this.envView = new EnvironmentView({ scene: this.scene, sun: this.sun, hemi: this.hemi, crane: this.crane, environment: env, groundY: 0, clearFogFar: this.clearFogFar });
     for (const m of this.wetSurfaces) this.envView.addWetSurface(m);
+    // The crane's steelwork never changes shape: one draw per material instead of one per strut.
+    this.batchStatic(this.crane);
+    this.batchStatic(this.trolley);
+  }
+
+  /** Merge a container's static meshes (see staticBatching) and count the saving. */
+  protected batchStatic(root: THREE.Object3D): void {
+    const r = mergeStaticChildren(root);
+    this.batching.before += r.before;
+    this.batching.after += r.after;
+  }
+
+  /** Sun shadow map resolution (Graphics settings, applied live; on/off needs a restart). */
+  setShadowQuality(mapSize: number): void {
+    const shadow = this.sun.shadow;
+    if (shadow.mapSize.x !== mapSize) {
+      shadow.mapSize.set(mapSize, mapSize);
+      shadow.needsUpdate = true;
+    }
+  }
+
+  /** Accessibility: lamp colours, and whether the cab sways and the sky flashes. */
+  setAccessibility(a: AccessibilitySettings): void {
+    this.motion = !a.reducedMotion;
+    if (!this.motion) this.cab.group.rotation.set(0, 0, 0);
+    this.cab.setLampPalette(a.colorBlindSafe);
+    this.spreaderParts?.setPalette(a.colorBlindSafe);
+    if (this.envView) this.envView.flashScale = a.reducedMotion ? 0.12 : 1;
+  }
+
+  /**
+   * The cab hangs off the trolley on short hangers, so it leans a little
+   * against trolley and gantry acceleration and settles with a slow
+   * oscillation; the drives add a faint buzz. Purely visual: the simulation
+   * and its sensors never see it.
+   */
+  private updateCabMotion(state: CraneRenderState, dt: number): void {
+    const m = this.sway;
+    if (!this.motion || dt <= 0 || dt > 0.25) {
+      m.lastTrolley = state.trolleyPosition;
+      m.lastGantry = state.gantryPosition;
+      return;
+    }
+    if (Number.isNaN(m.lastTrolley)) {
+      m.lastTrolley = state.trolleyPosition;
+      m.lastGantry = state.gantryPosition;
+    }
+    const vt = (state.trolleyPosition - m.lastTrolley) / dt;
+    const vg = (state.gantryPosition - m.lastGantry) / dt;
+    m.lastTrolley = state.trolleyPosition;
+    m.lastGantry = state.gantryPosition;
+    const k = 1 - Math.exp(-dt / 0.12);
+    const at = (vt - m.vt) / dt;
+    const ag = (vg - m.vg) / dt;
+    m.vt += (vt - m.vt) * k;
+    m.vg += (vg - m.vg) * k;
+    m.at += (at - m.at) * k;
+    m.ag += (ag - m.ag) * k;
+    // Damped hanger pendulum, ~0.7 Hz, driven by acceleration (rad per m/s²).
+    const w = 2 * Math.PI * 0.7;
+    const zeta = 0.3;
+    const gain = 0.012;
+    const steps = Math.ceil(dt / (1 / 120));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      m.rollRate += (-w * w * m.roll - 2 * zeta * w * m.rollRate - gain * w * w * Math.max(-1.5, Math.min(1.5, m.at))) * h;
+      m.roll += m.rollRate * h;
+      m.pitchRate += (-w * w * m.pitch - 2 * zeta * w * m.pitchRate + gain * w * w * Math.max(-1.5, Math.min(1.5, m.ag))) * h;
+      m.pitch += m.pitchRate * h;
+    }
+    m.t += dt;
+    const buzz = Math.min(1, Math.abs(m.vt) / 2 + Math.abs(m.vg) / 2) * 0.0012;
+    this.cab.group.rotation.z = m.roll + buzz * Math.sin(m.t * 61);
+    this.cab.group.rotation.x = m.pitch + buzz * Math.sin(m.t * 47 + 1);
   }
 
   /** Advance the sky, weather and lights for this frame (after update, before rendering). */
@@ -467,8 +551,8 @@ export abstract class CraneScene {
     this.spreader.updateMatrixWorld();
 
     const s = state.suspensionPosition;
-    const top = new THREE.Vector3();
-    const bottom = new THREE.Vector3();
+    const top = TMP_TOP;
+    const bottom = TMP_BOTTOM;
     this.ropes.forEach((rope, i) => {
       top.set(s.x, s.y, s.z).add(this.sheaveOffsets[i]);
       bottom.copy(this.ropeAttach[i]).applyMatrix4(this.spreader.matrixWorld);
@@ -489,6 +573,7 @@ export abstract class CraneScene {
     sock.rotation.z = -(1 - Math.min(speed / 12, 1)) * 1.1;
 
     this.cameras.cab.rotation.set(this.cabPitch, -Math.PI / 2 + this.cabYaw, 0);
+    this.updateCabMotion(state, dt);
 
     const side = this.cameras.side;
     side.position.set(state.trolleyPosition - 4, 24, state.gantryPosition + 75);
@@ -501,14 +586,16 @@ export abstract class CraneScene {
 
   /** Where the orbit camera should look. */
   focusPoint(state: CraneRenderState): THREE.Vector3 {
-    return new THREE.Vector3(state.containerPosition.x, state.containerPosition.y + 6, state.containerPosition.z);
+    return this.focus.set(state.containerPosition.x, state.containerPosition.y + 6, state.containerPosition.z);
   }
+  private readonly focus = new THREE.Vector3();
 }
 
 interface SpreaderParts {
   group: THREE.Group;
   update(length: number, lockProgress: number, lamps: CabControlsState['lamps']): void;
   setFlippers(fitted: boolean): void;
+  setPalette(safe: boolean): void;
 }
 
 /**
@@ -573,8 +660,8 @@ const buildSpreader = (height: number, flippersFitted: boolean): SpreaderParts =
   }
   // Status lights on the headblock.
   const lightMat = (c: number) => new THREE.MeshStandardMaterial({ color: c, emissive: 0x000000, roughness: 0.3 });
-  const lights = { locked: lightMat(0x2ee86b), landed: lightMat(0xffb020), unlocked: lightMat(0xff3b2a) };
-  const colors = { locked: 0x2ee86b, landed: 0xffb020, unlocked: 0xff3b2a };
+  const colors = { locked: lampColor('locked', false), landed: lampColor('landed', false), unlocked: lampColor('unlocked', false) };
+  const lights = { locked: lightMat(colors.locked), landed: lightMat(colors.landed), unlocked: lightMat(colors.unlocked) };
   (['locked', 'landed', 'unlocked'] as const).forEach((k, i) => {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), lights[k]);
     bulb.position.set(1.02, height / 2 + 0.6, -0.5 + i * 0.5);
@@ -591,6 +678,12 @@ const buildSpreader = (height: number, flippersFitted: boolean): SpreaderParts =
   return {
     group,
     setFlippers,
+    setPalette(safe) {
+      for (const k of ['locked', 'landed', 'unlocked'] as const) {
+        colors[k] = lampColor(k, safe);
+        lights[k].color.setHex(colors[k]);
+      }
+    },
     update(length, lockProgress, lamps) {
       const half = length / 2;
       for (const r of rails) {

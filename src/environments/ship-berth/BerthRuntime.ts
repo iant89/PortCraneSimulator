@@ -116,6 +116,15 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     if (job.containerId) this.sim.setFocus(job.containerId);
     const target = job.targetSlot && job.containerId ? this.targetMarker(job) : this.truckMarker(job);
     this.scene.setJobMarkers(job.kind === 'NONE' || job.kind === 'HATCH' ? null : job.containerId, target);
+    // Quay traffic: engine noise by distance from the cab.
+    const st = this.sim.state;
+    const cabX = st.trolley.position;
+    const cabZ = st.gantry.position;
+    const cabY = this.sim.config.structure.suspensionHeight;
+    this.sound.setTrucks(
+      this.ops.trucks.active().map((t) => ({ distance: Math.hypot(t.x - cabX, cabY, t.z - cabZ), speed: t.speed })),
+      this.silent,
+    );
   }
 
   /** Ghost on the chassis of the truck waiting for the box in the spreader. */

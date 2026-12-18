@@ -12,7 +12,7 @@ import type { CrewMember, CrewSignal } from '../../gameplay/crew/GroundCrewSyste
 import { DEFAULT_CONDITIONS, type ShiftConditions } from '../shared/conditions';
 import { CareerSession, type ShiftSetup } from '../../gameplay/career/CareerSession';
 import type { CareerSystem } from '../../gameplay/career/CareerSystem';
-import type { SaveSystem } from '../../gameplay/career/SaveSystem';
+import { isResumable, type SaveSystem, type ShiftRecord } from '../../gameplay/career/SaveSystem';
 import type { LedgerEntry, LedgerTotals } from '../../gameplay/career/ShiftLedger';
 
 /** A shift worked for the career (pay is banked and saved); absent for practice. */
@@ -20,6 +20,8 @@ export interface CareerShift {
   career: CareerSystem;
   saves: SaveSystem | null;
   setup: ShiftSetup;
+  /** An unfinished call from the save to pick up where it was left. */
+  resume?: ShiftRecord | null;
 }
 
 export interface PaySnapshot {
@@ -76,15 +78,17 @@ export interface BerthSnapshot {
 export class BerthRuntime extends CraneRuntime<BerthScene> {
   readonly ops: ShipOperations;
   readonly session: CareerSession | null;
+  /** Trucks seen moving last frame (an air-brake hiss plays when one comes to a stop). */
+  private readonly truckMoving = new Map<string, boolean>();
 
   constructor(craneConfig: CraneConfig, readonly scenario: BerthScenario, conditions: ShiftConditions = DEFAULT_CONDITIONS, careerShift: CareerShift | null = null) {
     const vessel = getVesselClass(scenario.vesselClassId);
-    const plan = generatePortCall(vessel, new VesselGeometry(vessel, BERTH_PLACEMENT), {
-      ...scenario.options,
-      maxGrossMass: Math.min(30000, craneConfig.hoist.ratedCapacity),
-    });
+    const resume = isResumable(careerShift?.resume) ? careerShift!.resume : null;
+    // A resumed call regenerates the same cargo, so it uses the weight limit it was generated with.
+    const maxGrossMass = resume?.maxGrossMass ?? Math.min(30000, craneConfig.hoist.ratedCapacity);
+    const plan = generatePortCall(vessel, new VesselGeometry(vessel, BERTH_PLACEMENT), { ...scenario.options, maxGrossMass });
     const crane = cloneCraneConfig(craneConfig);
-    const ops = new ShipOperations(plan, crane);
+    const ops = new ShipOperations(plan, crane, {}, {}, resume?.progress ?? null);
     // The gantry rails run the length of the berth.
     const [g0, g1] = ops.gantryRange();
     crane.gantry.travelMin = g0;
@@ -104,14 +108,20 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     this.ops = ops;
     ops.craneZ = startZ;
     ops.bindCrane(sim);
-    this.session = careerShift ? new CareerSession(careerShift.career, ops, careerShift.setup, careerShift.saves, () => sim.environment.state.timeOfDay) : null;
-    this.radio('CMS', `${plan.identity.name} alongside. ${ops.manifest.summary().toDischarge} to discharge, ${plan.loadSequence.length} to load.`, 'info');
+    this.session = careerShift
+      ? new CareerSession(careerShift.career, ops, { ...careerShift.setup, maxGrossMass }, careerShift.saves, () => sim.environment.state.timeOfDay, resume)
+      : null;
+    if (ops.resumeRejected) this.radio('CMS', `Saved progress could not be restored (${ops.resumeRejected}); starting the call from the beginning.`, 'warn');
+    if (!ops.resumed) this.radio('CMS', `${plan.identity.name} alongside. ${ops.manifest.summary().toDischarge} to discharge, ${plan.loadSequence.length} to load.`, 'info');
     for (const e of ops.drainEvents()) this.radio(e.from ?? 'CMS', e.text, e.level);
   }
 
   /** Keep a container in view on the cab displays when nothing is under the spreader. */
   protected override onFrame(): void {
-    for (const e of this.ops.drainEvents()) this.radio(e.from ?? 'CMS', e.text, e.level);
+    const calls = this.ops.drainEvents();
+    // Crew, truck drivers and the CMS come over the handheld: squelch, then the call.
+    if (calls.length && !this.silent) this.sound.radioSquelch();
+    for (const e of calls) this.radio(e.from ?? 'CMS', e.text, e.level);
     const job = this.ops.currentJob();
     if (job.containerId) this.sim.setFocus(job.containerId);
     const target = job.targetSlot && job.containerId ? this.targetMarker(job) : this.truckMarker(job);
@@ -121,10 +131,29 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     const cabX = st.trolley.position;
     const cabZ = st.gantry.position;
     const cabY = this.sim.config.structure.suspensionHeight;
+    // Pan each truck by where it is from the listener: the right of the camera in use.
+    const cam = this.scene.cameras[this.cameraMode];
+    cam.updateMatrixWorld();
+    const e = cam.matrixWorld.elements;
+    const right = { x: e[0], z: e[2] };
+    const ear = { x: e[12], z: e[14] };
+    const panOf = (x: number, z: number) => {
+      const dx = x - ear.x;
+      const dz = z - ear.z;
+      const d = Math.hypot(dx, dz) || 1;
+      return (dx * right.x + dz * right.z) / d;
+    };
+    const trucks = this.ops.trucks.active();
     this.sound.setTrucks(
-      this.ops.trucks.active().map((t) => ({ distance: Math.hypot(t.x - cabX, cabY, t.z - cabZ), speed: t.speed })),
+      trucks.map((t) => ({ distance: Math.hypot(t.x - cabX, cabY, t.z - cabZ), speed: t.speed, pan: panOf(t.x, t.z) })),
       this.silent,
     );
+    for (const t of trucks) {
+      const moving = Math.abs(t.speed) > 0.3;
+      if (this.truckMoving.get(t.id) && !moving && !this.silent) this.sound.airBrake(Math.hypot(t.x - cabX, cabY, t.z - cabZ), panOf(t.x, t.z));
+      this.truckMoving.set(t.id, moving);
+    }
+    if (this.truckMoving.size > trucks.length) for (const id of this.truckMoving.keys()) if (!trucks.some((t) => t.id === id)) this.truckMoving.delete(id);
   }
 
   /** Ghost on the chassis of the truck waiting for the box in the spreader. */

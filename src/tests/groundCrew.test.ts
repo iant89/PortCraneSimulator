@@ -177,7 +177,8 @@ describe('ground crew at work (spec §8.1, §9.1)', { timeout: 60000 }, () => {
     expect(op.events).toContainEqual({ type: 'LOCK_REFUSED', reason: 'NOT_CLEARED' });
     expect(sim.isAttached).toBe(false);
     expect(ops.safety.count('UNAUTHORIZED_LIFT')).toBe(1);
-    expect(ops.signal).toBe('AREA_NOT_CLEAR');
+    // The signalman only calls "area not clear" for the container being worked, not any lashed box under the spreader.
+    expect(ops.signal).toBe(ops.currentJob().containerId === e.container.containerId ? 'AREA_NOT_CLEAR' : 'NONE');
   });
 
   it('secures a loaded container: automatic locks on landing, crew fits the rest, then it counts as loaded', () => {

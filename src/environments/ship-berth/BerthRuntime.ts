@@ -19,6 +19,15 @@ export interface CrewRow {
   waitingFor: string | null;
 }
 
+export interface TruckRow {
+  id: string;
+  plate: string;
+  lane: number;
+  mission: 'DISCHARGE' | 'EXPORT';
+  cargo: string | null;
+  status: string;
+}
+
 export interface BerthSnapshot {
   job: CraneJob;
   phase: ShipOperations['phase'];
@@ -29,6 +38,7 @@ export interface BerthSnapshot {
   /** Operator may lift the job container (null: not applicable). */
   crewClearance: boolean | null;
   crew: CrewRow[];
+  trucks: TruckRow[];
   safety: { violations: number; warnings: number; fines: number; last: string | null };
 }
 
@@ -53,7 +63,7 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     crane.gantry.travelMin = g0;
     crane.gantry.travelMax = g1;
     const start = ops.currentJob();
-    const startZ = start.containerId ? ops.world.get(start.containerId)!.position.z : 0;
+    const startZ = start.containerId ? (ops.world.get(start.containerId)?.position.z ?? 0) : 0;
     const sim = new CraneSimulation({ crane, world: ops.world, initialTrolleyPosition: 4, initialGantryPosition: startZ, initialCableLength: 26 });
     super(sim, new BerthScene(crane, ops));
     this.ops = ops;
@@ -68,12 +78,24 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     for (const e of this.ops.drainEvents()) this.radio(e.from ?? 'CMS', e.text, e.level);
     const job = this.ops.currentJob();
     if (job.containerId) this.sim.setFocus(job.containerId);
-    const target = job.targetSlot && job.containerId ? this.targetMarker(job) : null;
+    const target = job.targetSlot && job.containerId ? this.targetMarker(job) : this.truckMarker(job);
     this.scene.setJobMarkers(job.kind === 'NONE' || job.kind === 'HATCH' ? null : job.containerId, target);
   }
 
+  /** Ghost on the chassis of the truck waiting for the box in the spreader. */
+  private truckMarker(job: CraneJob) {
+    if (job.kind !== 'DISCHARGE' || !this.sim.isAttached || !job.containerId) return null;
+    const t = this.ops.acceptingTrucks()[0];
+    const c = this.ops.world.get(job.containerId);
+    if (!t || !c) return null;
+    const p = this.ops.trucks.trailerPose(t);
+    const dims = c.instance.type.dimensions;
+    return { centre: { x: p.x, y: this.ops.truckConfig.trailer.deckHeight + dims.height / 2, z: p.z }, dims };
+  }
+
   private targetMarker(job: CraneJob) {
-    const c = this.ops.world.get(job.containerId!)!;
+    const c = this.ops.world.get(job.containerId!);
+    if (!c) return null;
     const slot = job.targetSlot!;
     const centre = this.ops.stowage.centreOf(slot, c.instance.type);
     if (Number.isNaN(centre.y)) return null;
@@ -104,6 +126,7 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
       progress: total ? s.completedTransfers / total : 1,
       signal: this.ops.signal,
       crewClearance: this.ops.crewClearance(job.containerId),
+      trucks: this.ops.trucks.active().map((t) => ({ id: t.id, plate: t.plate, lane: t.lane, mission: t.mission, cargo: t.cargoId, status: this.ops.trucks.status(t) })),
       crew: this.ops.crew.members.map((m) => ({ id: m.id, name: m.name, role: m.role, activity: m.activity, task: m.order?.label ?? null, waitingFor: m.waitingFor })),
       safety: { violations: safety.count(), warnings: safety.warnings, fines: safety.totalPenalties, last: last ? last.text : null },
     };

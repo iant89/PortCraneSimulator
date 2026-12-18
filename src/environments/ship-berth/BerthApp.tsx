@@ -179,7 +179,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
       )}
 
       {job && (
-        <div className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''}`} aria-live="polite">
+        <div className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''} ${placement?.verdict.guide ? 'sensing' : ''}`} aria-live="polite">
           <div className="job-head">
             <span>{berth?.phase === 'COMPLETE' ? 'PORT CALL COMPLETE' : `CMS · ${berth?.phase}`}</span>
             {job.containerId && <b>{job.containerId}</b>}

@@ -8,7 +8,7 @@ import { TestOperator } from './autopilot';
 import { CargoWorld } from '../gameplay/simulation/CargoWorld';
 import { ContainerLifecycle } from '../gameplay/cargo/ContainerLifecycle';
 import { getContainerType } from '../gameplay/cargo/ContainerTypes';
-import { container, FAST_CREW } from './helpers';
+import { container, FAST_CREW, FAST_TRUCKS } from './helpers';
 
 const SAFE_Y = 18;
 
@@ -21,7 +21,7 @@ const berth = (opts: { seed?: number; generation?: number; importShare?: number;
     hatchWorkBays: opts.hatchWorkBays ?? 0,
   });
   const crane = getCraneGeneration(opts.generation ?? 3);
-  const ops = new ShipOperations(plan, crane, FAST_CREW);
+  const ops = new ShipOperations(plan, crane, FAST_CREW, FAST_TRUCKS);
   const [g0, g1] = ops.gantryRange();
   crane.gantry.travelMin = g0;
   crane.gantry.travelMax = g1;
@@ -33,7 +33,9 @@ const berth = (opts: { seed?: number; generation?: number; importShare?: number;
 describe('ship operations: crane working a real bay plan (spec §12, §26)', { timeout: 60000 }, () => {
   it('starts with the ship stowed, imports lashed and the crew clearing the first containers', () => {
     const { ops, sim, op } = berth();
-    expect(ops.world.containers.size).toBe(ops.plan.containers.length);
+    // Everything aboard is in the cargo world; exports wait in the terminal yard for their trucks.
+    expect(ops.world.containers.size).toBe(ops.plan.containers.filter((c) => c.arrivalSlot).length);
+    expect(ops.manifest.all().filter((e) => e.direction === 'EXPORT').every((e) => e.quayLocation === 'TERMINAL YARD')).toBe(true);
     expect(ops.manifest.summary().toDischarge).toBeGreaterThan(0);
     // Everything aboard rests on what is below it: nothing floats or overlaps.
     for (const c of ops.world.containers.values()) {
@@ -64,7 +66,7 @@ describe('ship operations: crane working a real bay plan (spec §12, §26)', { t
     expect(sim.isAttached).toBe(false);
   });
 
-  it('discharges a cleared container to the quay: lock, lift, carry, land, release, manifest updated', () => {
+  it('discharges a cleared container onto a quay truck: lock, lift, carry, land on the chassis, release, manifest updated', () => {
     const { ops, op, sim } = berth();
     expect(op.waitUntil(() => ops.currentJob().status.startsWith('Cleared'), 120)).toBe(true);
     const job = ops.currentJob();
@@ -80,20 +82,25 @@ describe('ship operations: crane working a real bay plan (spec §12, §26)', { t
     // Lifting it off the ship frees its position in the bay plan.
     expect(e.slot).toBeNull();
     expect(ops.stowage.get(id)).toBeUndefined();
-    expect(op.travelTo(4, c.position.z)).toBe(true);
+    expect(op.waitUntil(() => ops.acceptingTrucks().length > 0, 120)).toBe(true);
+    const truck = ops.acceptingTrucks()[0];
+    const p = ops.trucks.trailerPose(truck);
+    expect(ops.currentJob().to).toBe(`TRUCK ${truck.plate} · LANE ${truck.lane}`);
+    expect(op.travelTo(p.x, p.z)).toBe(true);
     expect(op.land()).toBe(true);
-    expect(sim.state.placement?.verdict.ok).toBe(true);
+    expect(sim.state.placement?.verdict).toMatchObject({ ok: true, location: 'TRUCK' });
+    expect(sim.state.placement?.verdict.guide?.target).toMatch(/TRUCK/);
     op.unlock();
     expect(sim.isAttached).toBe(false);
-    expect(e.lifecycle.state).toBe('AWAITING_TRUCK');
-    expect(e.lifecycle.record.location).toBe('GROUND');
+    expect(e.lifecycle.state).toBe('ON_TRUCK');
+    expect(e.lifecycle.record.location).toBe('TRUCK');
     expect(e.transferredAt).not.toBeNull();
     expect(ops.manifest.summary().discharged).toBe(1);
-    expect(ops.manifest.locationLabel(e)).toMatch(/TRANSFER LANE/);
+    expect(ops.manifest.locationLabel(e)).toMatch(/TRUCK .* LANE/);
     expect(fromSlot.zone).toBe('DECK');
   });
 
-  it('will not release discharged cargo anywhere but the transfer lanes', () => {
+  it('will not release discharged cargo on the quay deck: it goes on a truck', () => {
     const { ops, op, sim } = berth();
     expect(op.waitUntil(() => ops.currentJob().status.startsWith('Cleared'), 120)).toBe(true);
     const id = ops.currentJob().containerId!;
@@ -101,10 +108,11 @@ describe('ship operations: crane working a real bay plan (spec §12, §26)', { t
     op.moveAndLand(c.position.x, c.position.z, SAFE_Y);
     op.lock();
     op.hoistTo(SAFE_Y);
-    // Landside staging area is for exports only.
+    // Open quay deck behind the lanes.
     op.travelTo(-8.5, c.position.z + 6.7);
     op.land();
     expect(sim.state.placement?.verdict.ok).toBe(false);
+    expect(sim.state.placement?.verdict.reason).toMatch(/truck chassis/);
     op.unlock();
     expect(op.events.some((ev) => ev.type === 'UNLOCK_REFUSED' && ev.reason === 'INVALID_PLACEMENT')).toBe(true);
     expect(op.events.some((ev) => ev.type === 'PLACEMENT_REJECTED')).toBe(true);
@@ -119,7 +127,10 @@ describe('ship operations: crane working a real bay plan (spec §12, §26)', { t
     expect(job.kind).toBe('LOAD');
     const id = job.containerId!;
     const e = ops.manifest.get(id)!;
-    expect(e.lifecycle.state).toBe('BEING_LOADED');
+    // The export comes from the yard on a truck; the driver unlocks it once parked.
+    expect(e.lifecycle.state).toBe('AWAITING_LOADING');
+    expect(op.waitUntil(() => e.lifecycle.state === 'BEING_LOADED', 120)).toBe(true);
+    expect(e.lifecycle.record.location).toBe('TRUCK');
     const c = ops.world.get(id)!;
     expect(op.moveAndLand(c.position.x, c.position.z, SAFE_Y)).toBe(true);
     op.lock();

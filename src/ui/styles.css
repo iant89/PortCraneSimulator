@@ -1721,6 +1721,16 @@ button {
 .crew-list li.idle span {
   color: var(--muted);
 }
+.crew-list.trucks li {
+  grid-template-columns: 82px 1fr;
+}
+.crew-subhead {
+  border-top: 1px solid var(--panel-edge);
+  padding-top: 5px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
 .safety-line {
   border-top: 1px solid var(--panel-edge);
   padding-top: 5px;
@@ -1770,6 +1780,12 @@ button {
 }
 
 /* Placement alignment sensor */
+@media (min-width: 901px) and (min-height: 521px) {
+  /* The sensor makes the job card taller: keep the crew board below it. */
+  .job-card.sensing ~ .crew-card {
+    top: 318px;
+  }
+}
 .placement-sensor {
   margin-top: 4px;
   font-family: var(--mono);

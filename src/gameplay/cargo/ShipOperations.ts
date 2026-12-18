@@ -5,6 +5,7 @@ import type { CraneSimulation } from '../simulation/CraneSimulation';
 import {
   CargoWorld,
   footprintOf,
+  footprintOverlap,
   pointFootprintDistance,
   type CargoWorldRules,
   type PlacementGuide,
@@ -17,7 +18,7 @@ import { ContainerLifecycle } from './ContainerLifecycle';
 import { lengthUnits } from './ContainerTypes';
 import { CargoDependencySystem } from './CargoDependencySystem';
 import { CargoManifestSystem, type ManifestEntry } from './CargoManifestSystem';
-import { IMPORT_LANES_X, type PortCallPlan } from './CargoGenerator';
+import type { PortCallPlan } from './CargoGenerator';
 import { HatchCoverSystem } from './HatchCovers';
 import { Stowage } from './Stowage';
 import { BAY_PITCH, formatSlot, sameSlot, VesselGeometry, type SlotRef, type VesselPlacement } from './Vessel';
@@ -26,6 +27,8 @@ import { groundCrewConfig, type GroundCrewConfig, type GroundCrewOverrides } fro
 import { GroundCrewSystem, SIGNAL_TEXT, type CrewMember, type CrewSignal, type CrewStep, type WorkOrder } from '../crew/GroundCrewSystem';
 import { LashingSystem, type Restraint } from '../lashing/LashingSystem';
 import { SafetySystem, VIOLATION_LABEL } from '../safety/SafetySystem';
+import { truckConfig, type TruckConfig, type TruckOverrides } from '../trucks/TruckConfig';
+import { TruckSystem, type Truck, type TruckEvent } from '../trucks/TruckSystem';
 
 /**
  * Crane management system for a port call (spec §12.3, §26): owns the
@@ -41,7 +44,13 @@ import { SafetySystem, VIOLATION_LABEL } from '../safety/SafetySystem';
  * models. A container is cleared for lifting only when every restraint a
  * lasher handles is off and nobody is left in its lift zone. The signalman
  * signals the operator, and the safety system records unsafe operation.
- * Trucks (Stage 5) still stand in as quay transfer lanes.
+ *
+ * Stage 5: quay trucks. The CMS dispatches empty trucks to the crane for
+ * discharge and brings each export from the terminal yard on a truck. A
+ * discharged box must be set on a parked truck's chassis cones; the driver
+ * locks the chassis twistlocks once the spreader is clear and drives off.
+ * An export truck parks under its bay, the driver unlocks the box, and the
+ * truck leaves once the crane has lifted it clear.
  */
 
 export type OperationsPhase = 'DISCHARGE' | 'LOAD' | 'COMPLETE';
@@ -49,7 +58,7 @@ export type OperationsPhase = 'DISCHARGE' | 'LOAD' | 'COMPLETE';
 export interface OperationsEvent {
   text: string;
   level: 'info' | 'ok' | 'warn';
-  from?: 'CMS' | 'CREW' | 'SAFETY';
+  from?: 'CMS' | 'CREW' | 'SAFETY' | 'TRUCK';
 }
 
 /** The crane's current assignment, as shown to the operator. */
@@ -97,9 +106,9 @@ export const BERTH_PLACEMENT: VesselPlacement = { portSideX: QUAY_EDGE_X + 1.5, 
 const SLOT_TOLERANCE = 0.12;
 const SLOT_YAW_TOLERANCE = (2.5 * Math.PI) / 180;
 const SEAT_CAPTURE = 0.35;
-/** Slack beyond the painted lane edge (m): lines are 0.15 m wide. */
-const LANE_LINE_TOLERANCE = 0.1;
-const QUAY_YAW_TOLERANCE = (6 * Math.PI) / 180;
+/** Chassis cones: how far off the chassis centre a box may stand, m, and its yaw limit. */
+const CHASSIS_TOLERANCE = 0.1;
+const CHASSIS_YAW_TOLERANCE = (2.5 * Math.PI) / 180;
 const LEVEL_TOLERANCE = 0.06;
 /** How long the landed signal stays up, s. */
 const LANDED_SIGNAL_TIME = 3;
@@ -123,6 +132,8 @@ export class ShipOperations implements CargoWorldRules {
   readonly hatches: HatchCoverSystem;
   readonly crew: GroundCrewSystem;
   readonly safety: SafetySystem;
+  readonly truckConfig: TruckConfig;
+  readonly trucks: TruckSystem;
   phase: OperationsPhase = 'DISCHARGE';
   /** Crane-side position for job selection (gantry z), m. */
   craneZ = 0;
@@ -133,7 +144,10 @@ export class ShipOperations implements CargoWorldRules {
   signal: CrewSignal = 'NONE';
   view: CraneView | null = null;
   private readonly events: OperationsEvent[] = [];
-  private loadJob: string | null = null;
+  /** Exports called forward on trucks, oldest first; the first is the crane's load job. */
+  private readonly exportQueue: string[] = [];
+  /** Exports still in the terminal yard (not yet on a truck). */
+  private readonly yard = new Map<string, WorldContainer>();
   private readonly hatchProcedures = new Map<number, HatchProcedure>();
   private landedAt = -Infinity;
   private stopSince: number | null = null;
@@ -144,14 +158,16 @@ export class ShipOperations implements CargoWorldRules {
     readonly plan: PortCallPlan,
     public crane: CraneConfig,
     crew: GroundCrewOverrides = {},
-    world?: CargoWorld,
+    trucks: TruckOverrides = {},
   ) {
     this.crewConfig = groundCrewConfig(crew);
+    this.truckConfig = truckConfig(trucks);
     this.geometry = new VesselGeometry(plan.vessel, BERTH_PLACEMENT);
     this.stowage = new Stowage(this.geometry);
     this.deps = new CargoDependencySystem(this.geometry, this.stowage);
     this.manifest = new CargoManifestSystem(plan.vessel, plan.identity, plan.port, plan.rotation);
-    this.world = world ?? new CargoWorld(-25);
+    this.world = new CargoWorld(-25);
+    this.trucks = new TruckSystem(this.world, this.truckConfig);
     this.layout = new DeckLayout(this.geometry);
     this.lashing = new LashingSystem(this.layout, this.stowage, this.crewConfig.reach);
     this.safety = new SafetySystem(this.crewConfig.safety);
@@ -183,10 +199,12 @@ export class ShipOperations implements CargoWorldRules {
     for (const g of this.plan.containers) {
       const lifecycle = g.arrivalSlot ? new ContainerLifecycle('SECURED', 'SHIP') : new ContainerLifecycle('AWAITING_LOADING', 'GROUND');
       lifecycle.record.cargoAssignment = g.assignedSlot ? formatSlot(this.plan.vessel, g.assignedSlot) : g.direction === 'IMPORT' ? 'DISCHARGE' : null;
-      const position = g.arrivalSlot
-        ? this.stowage.centreOf(g.arrivalSlot, g.instance.type)
-        : { x: g.staging!.x, y: QUAY_TOP_Y + g.instance.type.dimensions.height / 2, z: g.staging!.z };
-      w.addContainer({ instance: g.instance, lifecycle, position, yaw: 0, attached: false });
+      if (g.arrivalSlot) {
+        w.addContainer({ instance: g.instance, lifecycle, position: this.stowage.centreOf(g.arrivalSlot, g.instance.type), yaw: 0, attached: false });
+      } else {
+        // Exports wait in the terminal yard until the CMS calls them forward on a truck.
+        this.yard.set(g.instance.containerId, { instance: g.instance, lifecycle, position: { x: -60, y: QUAY_TOP_Y + g.instance.type.dimensions.height / 2, z: 0 }, yaw: 0, attached: false });
+      }
       this.manifest.add({
         container: g.instance,
         line: g.line,
@@ -199,7 +217,7 @@ export class ShipOperations implements CargoWorldRules {
         slot: g.arrivalSlot,
         arrivalSlot: g.arrivalSlot,
         assignedSlot: g.assignedSlot,
-        quayLocation: g.staging?.label ?? null,
+        quayLocation: g.arrivalSlot ? null : 'TERMINAL YARD',
         transferredAt: null,
       });
     }
@@ -216,6 +234,8 @@ export class ShipOperations implements CargoWorldRules {
     };
     this.crew.hazard = (p, m) => this.hazardAt(p, m);
     this.crew.onOrderDone = (o) => this.orderDone(o);
+    this.trucks.context = { overheadClear: (t) => this.truckClear(t), hold: (t) => (this.truckClear(t) ? null : 'Load overhead') };
+    this.trucks.listener = (e) => this.onTruckEvent(e);
   }
 
   /** Drive the crew, signals and safety from a crane simulation's physics clock and events. */
@@ -674,9 +694,10 @@ export class ShipOperations implements CargoWorldRules {
     }
   }
 
-  private nextLoad(): ManifestEntry | null {
+  private nextLoad(exclude: ReadonlySet<string> = new Set()): ManifestEntry | null {
     const zoneRank = (e: ManifestEntry) => (e.assignedSlot!.zone === 'HOLD' ? 0 : 1);
     const ready = this.remainingExports()
+      .filter((e) => e.lifecycle.state === 'AWAITING_LOADING' && !exclude.has(e.container.containerId))
       .filter((e) => {
         const s = e.assignedSlot!;
         // Supports present, lashings below fitted and nothing in the way, ignoring the hatch (the crew can move it).
@@ -694,11 +715,36 @@ export class ShipOperations implements CargoWorldRules {
     return ready[0] ?? null;
   }
 
-  private callForwardLoad(): void {
-    if (this.loadJob) return;
-    const e = this.nextLoad();
-    if (!e) return;
+  /** The crane's current load job: the oldest export called forward. */
+  get loadJob(): string | null {
+    return this.exportQueue[0] ?? null;
+  }
+
+  /**
+   * Is the hatch in the state this export's position needs? With `request`,
+   * send the hatch crew to change it (only for the head of the queue).
+   */
+  private hatchReadyFor(e: ManifestEntry, request: boolean): boolean {
     const s = e.assignedSlot!;
+    if (this.hatchBusy(s.bayIndex)) return false;
+    if (s.zone === 'HOLD' && !this.deps.hatchOpen(s.bayIndex)) {
+      if (request && this.deps.canOpenHatch(s.bayIndex)) this.requestHatch('OPEN', s.bayIndex);
+      return false;
+    }
+    if (s.zone === 'DECK' && this.geometry.onHatch(s.rowIndex) && !this.hatchSecured(s.bayIndex)) {
+      const holdLeft = this.remainingExports().some((x) => x.assignedSlot!.bayIndex === s.bayIndex && x.assignedSlot!.zone === 'HOLD');
+      if (request && !holdLeft && !this.securingInHold(s.bayIndex)) this.requestHatch('CLOSE', s.bayIndex);
+      return false;
+    }
+    return true;
+  }
+
+  /** Call exports forward from the yard: the next job, plus trucks queued ahead of the crane. */
+  private callForwardLoad(): void {
+    const head = this.exportQueue.length === 0;
+    if (!head && this.exportQueue.length >= 1 + this.truckConfig.quay.exportTrucksAhead) return;
+    const e = this.nextLoad(new Set(this.exportQueue));
+    if (!e) return;
     const id = e.container.containerId;
     const limit = this.craneLimitation(e);
     if (limit) {
@@ -706,20 +752,107 @@ export class ShipOperations implements CargoWorldRules {
       this.say(`${id} cannot be worked by this crane: ${limit}.`, 'warn');
       return;
     }
-    const holdLeft = this.remainingExports().some((x) => x.assignedSlot!.bayIndex === s.bayIndex && x.assignedSlot!.zone === 'HOLD');
-    if (this.hatchBusy(s.bayIndex)) return;
-    if (s.zone === 'HOLD' && !this.deps.hatchOpen(s.bayIndex)) {
-      if (this.deps.canOpenHatch(s.bayIndex)) this.requestHatch('OPEN', s.bayIndex);
-      return;
-    }
-    if (s.zone === 'DECK' && this.geometry.onHatch(s.rowIndex) && !this.hatchSecured(s.bayIndex)) {
-      if (!holdLeft && !this.securingInHold(s.bayIndex)) this.requestHatch('CLOSE', s.bayIndex);
-      return;
-    }
-    e.lifecycle.transition('BEING_LOADED');
-    this.loadJob = id;
+    if (!this.hatchReadyFor(e, head)) return;
+    if (!this.trucks.canDispatch()) return;
+    const c = this.yard.get(id)!;
+    this.yard.delete(id);
+    c.lifecycle.setLocation('TRUCK');
+    this.world.addContainer(c);
+    const s = e.assignedSlot!;
+    const t = this.trucks.dispatch('EXPORT', this.geometry.slotZ(s.bayIndex, s.half), c);
+    this.exportQueue.push(id);
+    e.quayLocation = `TRUCK ${t.plate} · LANE ${t.lane}`;
     this.manifest.touch();
-    this.say(`Load ${id} (${e.container.type.label}, ${(e.container.grossMass / 1000).toFixed(1)} t) from ${e.quayLocation} to ${formatSlot(this.plan.vessel, s)}.`, 'info');
+    this.say(`Truck ${t.plate} called forward to lane ${t.lane} with ${id} (${e.container.type.label}, ${(e.container.grossMass / 1000).toFixed(1)} t) for ${formatSlot(this.plan.vessel, s)}.`, 'info', 'TRUCK');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Quay trucks
+  // ---------------------------------------------------------------------------
+
+  /** Parked, empty trucks waiting under the crane for a discharged box. */
+  acceptingTrucks(): Truck[] {
+    return this.trucks.active().filter((t) => this.trucks.accepting(t));
+  }
+
+  /** Where the next discharge truck should stop: abreast of the job container. */
+  private dischargeSpotZ(): number {
+    const job = this.currentJob();
+    const c = job.containerId ? this.world.get(job.containerId) : undefined;
+    const next = c ?? (this.nextDischargeCandidates()[0] ? this.world.get(this.nextDischargeCandidates()[0].container.containerId) : undefined);
+    return next ? next.position.z : this.craneZ;
+  }
+
+  /** Keep empty trucks coming while there is cargo to discharge; send idle ones away when there is none. */
+  private dispatchTrucks(): void {
+    const T = this.trucks;
+    if (this.phase === 'DISCHARGE') {
+      const held = [...this.world.containers.values()].some((c) => c.attached && this.manifest.get(c.instance.containerId)?.direction === 'IMPORT');
+      const toMove = this.remainingImports().length + (held ? 1 : 0);
+      const coming = T.active().filter((t) => t.mission === 'DISCHARGE' && !t.cargoId && (t.state === 'INBOUND' || t.state === 'PARKED')).length;
+      if (coming < Math.min(this.truckConfig.quay.dischargeTrucks, toMove) && T.canDispatch()) {
+        const t = T.dispatch('DISCHARGE', this.dischargeSpotZ());
+        this.say(`Truck ${t.plate} dispatched to lane ${t.lane} for discharge.`, 'info', 'TRUCK');
+      }
+    } else {
+      for (const t of T.active()) if (T.accepting(t)) T.sendAway(t);
+    }
+  }
+
+  /** Spreader and load clear of a truck: away from it, or high enough above it. */
+  private truckClear(t: Truck): boolean {
+    const v = this.view;
+    if (!v) return true;
+    const cfg = this.truckConfig;
+    const m = cfg.driver.clearMargin;
+    const load = this.loadFootprint();
+    const cargo = t.cargoId ? this.world.get(t.cargoId) : undefined;
+    const deckTop = cfg.trailer.deckHeight + (cargo && !cargo.attached ? cargo.instance.type.dimensions.height : 0);
+    const parts: Array<[ReturnType<TruckSystem['trailerFootprint']>, number]> = [
+      [this.trucks.trailerFootprint(t), deckTop],
+      [this.trucks.tractorFootprint(t), cfg.tractor.cabHeight],
+    ];
+    for (const [f, top] of parts) {
+      const grown = { ...f, hx: f.hx + m, hz: f.hz + m };
+      if (!footprintOverlap(load, grown)) continue;
+      if (this.loadBottom() < top + cfg.driver.clearHeight) return false;
+    }
+    return true;
+  }
+
+  private onTruckEvent(ev: TruckEvent): void {
+    const t = ev.truck;
+    const e = t.cargoId ? this.manifest.get(t.cargoId) : undefined;
+    switch (ev.type) {
+      case 'ARRIVED':
+        this.say(`Truck ${t.plate} parked in lane ${t.lane}${t.mission === 'DISCHARGE' ? ', ready for a box' : e ? ` with ${e.container.containerId}: driver unlocking` : ''}.`, 'info', 'TRUCK');
+        break;
+      case 'READY':
+        if (e && e.lifecycle.state === 'AWAITING_LOADING') {
+          e.lifecycle.transition('BEING_LOADED');
+          this.manifest.touch();
+          this.say(`${e.container.containerId} unlocked on truck ${t.plate}, lane ${t.lane}. Clear to lift.`, 'ok', 'TRUCK');
+        }
+        break;
+      case 'SECURED':
+        if (e) this.say(`${e.container.containerId} locked on truck ${t.plate}. Truck departing.`, 'ok', 'TRUCK');
+        break;
+      case 'GONE':
+        if (e) {
+          e.quayLocation = `DEPARTED · TRUCK ${t.plate}`;
+          this.manifest.touch();
+        }
+        break;
+    }
+  }
+
+  /** A parked truck whose chassis a landed container is standing on. */
+  truckUnder(c: WorldContainer, pose: Pose): Truck | undefined {
+    const dims = c.instance.type.dimensions;
+    const bottom = pose.position.y - dims.height / 2;
+    if (Math.abs(bottom - this.truckConfig.trailer.deckHeight) > LEVEL_TOLERANCE) return undefined;
+    const foot = footprintOf(pose.position, pose.yaw, dims);
+    return this.trucks.active().find((t) => t.cargoId !== c.instance.containerId && (footprintOverlap(foot, this.trucks.trailerFootprint(t))?.depth ?? 0) > 0.3);
   }
 
   /** Containers in a hold still being secured (the hatch stays open for them). */
@@ -741,6 +874,7 @@ export class ShipOperations implements CargoWorldRules {
     this.updateSafety();
     this.updateSignals();
     for (const ev of this.crew.drainEvents()) this.say(ev.text, ev.level, 'CREW');
+    this.trucks.step(dt);
     if (this.phase === 'DISCHARGE') {
       if (!this.hatchBusy()) this.topUpClearances();
       const left = this.remainingImports().length;
@@ -748,10 +882,11 @@ export class ShipOperations implements CargoWorldRules {
       if (left === 0 && !inHand) {
         this.phase = 'LOAD';
         this.say(`Discharge complete. ${this.remainingExports().length} export containers to load.`, 'ok');
-      }
+      } else this.dispatchTrucks();
     }
     if (this.phase === 'LOAD') {
       this.callForwardLoad();
+      this.dispatchTrucks();
       if (!this.loadJob && this.remainingExports().length === 0 && !this.securingPending() && !this.hatchBusy()) {
         const open = [...Array(this.geometry.vessel.bays).keys()].filter((b) => this.hatches.condition(b) !== 'CLOSED_CLEATED');
         if (open.length) {
@@ -881,7 +1016,15 @@ export class ShipOperations implements CargoWorldRules {
       const id = held?.instance.containerId ?? this.loadJob;
       const e = id ? this.manifest.get(id) : undefined;
       if (e && e.assignedSlot) {
-        return { kind: 'LOAD', containerId: id, from: e.quayLocation ?? 'SPREADER', to: formatSlot(v, e.assignedSlot), targetSlot: e.assignedSlot, status: held ? 'Land in assigned position' : 'Pick up from staging lane' };
+        const truck = id ? this.trucks.truckCarrying(id) : undefined;
+        const status = held
+          ? 'Land in assigned position'
+          : e.lifecycle.state === 'BEING_LOADED'
+            ? `Pick up from truck ${truck?.plate ?? ''} in lane ${truck?.lane ?? '?'}`
+            : truck
+              ? `Truck ${truck.plate} bringing it: ${this.trucks.status(truck).toLowerCase()}`
+              : 'Waiting for the truck';
+        return { kind: 'LOAD', containerId: id, from: held ? 'SPREADER' : (e.quayLocation ?? 'TERMINAL YARD'), to: formatSlot(v, e.assignedSlot), targetSlot: e.assignedSlot, status };
       }
       const hs = hatchStatus();
       if (hs) return hs;
@@ -897,7 +1040,14 @@ export class ShipOperations implements CargoWorldRules {
     }
     if (this.phase === 'COMPLETE') return { kind: 'NONE', containerId: null, from: null, to: null, targetSlot: null, status: 'Port call complete' };
     const heldImport = held ? this.manifest.get(held.instance.containerId) : undefined;
-    if (heldImport) return { kind: 'DISCHARGE', containerId: heldImport.container.containerId, from: 'SPREADER', to: 'QUAY TRANSFER LANES', targetSlot: null, status: 'Set down in a transfer lane' };
+    const truckTo = (): string => {
+      const t = this.acceptingTrucks()[0];
+      return t ? `TRUCK ${t.plate} · LANE ${t.lane}` : 'QUAY TRUCK';
+    };
+    if (heldImport) {
+      const t = this.acceptingTrucks()[0];
+      return { kind: 'DISCHARGE', containerId: heldImport.container.containerId, from: 'SPREADER', to: truckTo(), targetSlot: null, status: t ? `Set down on the truck in lane ${t.lane}` : 'Truck coming: hold the box clear of the lanes' };
+    }
     const rank = (e: ManifestEntry) => (e.lifecycle.state === 'CLEARED' ? 0 : this.lashing.isReleased(e.container.containerId) ? 1 : 2);
     const ready = this.activeImports().sort((a, b) => rank(a) - rank(b) || this.bayDistance(a.slot!.bayIndex) - this.bayDistance(b.slot!.bayIndex))[0];
     if (!ready) return hatchStatus() ?? { kind: 'NONE', containerId: null, from: null, to: null, targetSlot: null, status: 'Waiting for the lashing crew' };
@@ -909,7 +1059,7 @@ export class ShipOperations implements CargoWorldRules {
       kind: 'DISCHARGE',
       containerId: id,
       from: formatSlot(v, ready.slot!),
-      to: 'QUAY TRANSFER LANES',
+      to: truckTo(),
       targetSlot: null,
       status:
         st === 'CLEARED'
@@ -939,6 +1089,8 @@ export class ShipOperations implements CargoWorldRules {
     // Automatic twistlocks release as it lifts; everything else is already off.
     this.lashing.remove(id);
     for (const o of this.crew.ordersFor(id)) this.crew.cancel(o);
+    const truck = this.trucks.cargoLifted(id);
+    if (truck) this.say(`${id} lifted off truck ${truck.plate}. Truck departs once the spreader is clear.`, 'info', 'TRUCK');
     e.quayLocation = null;
     this.manifest.touch();
     // The crew can now start on whatever this one was covering.
@@ -975,28 +1127,33 @@ export class ShipOperations implements CargoWorldRules {
     const assigned = e?.assignedSlot && !e.slot ? e.assignedSlot : null;
 
     if (!assigned) {
-      // Discharged (or re-handled) cargo goes to the quay transfer lanes.
-      if (!onQuay) return { ok: false, reason: pose.position.x >= QUAY_EDGE_X ? 'No stowage assignment: discharge to the quay transfer lanes' : 'Set down on the quay deck, not on other cargo', location: 'GROUND', label: null };
-      const [x0, x1] = IMPORT_LANES_X;
-      const half = type.dimensions.width / 2;
-      const marginMinus = pose.position.x - half - x0;
-      const marginPlus = x1 - (pose.position.x + half);
-      const yawErr = wrapHalfTurn(pose.yaw);
+      // Discharged (or re-handled) cargo goes onto a truck's chassis.
+      const t = this.truckUnder(c, pose);
+      if (!t) {
+        if (onQuay) return { ok: false, reason: 'Set down on a truck chassis, not the quay deck', location: 'GROUND', label: null };
+        return { ok: false, reason: pose.position.x >= QUAY_EDGE_X ? 'No stowage assignment: discharge to a quay truck' : 'Set down on a truck chassis, not on other cargo', location: 'GROUND', label: null };
+      }
+      const off = this.trucks.offsetOf(t, pose.position, pose.yaw);
+      const yawErr = wrapHalfTurn(off.yaw);
+      const label = `TRUCK ${t.plate} · LANE ${t.lane}`;
       const guide: PlacementGuide = {
-        target: 'TRANSFER LANES',
+        target: label,
         width: type.dimensions.width,
-        targetWidth: x1 - x0,
-        offsetX: pose.position.x - (x0 + x1) / 2,
-        marginMinus,
-        marginPlus,
+        targetWidth: type.dimensions.width + 2 * CHASSIS_TOLERANCE,
+        offsetX: off.across,
+        marginMinus: CHASSIS_TOLERANCE + off.across,
+        marginPlus: CHASSIS_TOLERANCE - off.across,
         yawErrorDeg: (yawErr * 180) / Math.PI,
-        yawLimitDeg: (QUAY_YAW_TOLERANCE * 180) / Math.PI,
+        yawLimitDeg: (CHASSIS_YAW_TOLERANCE * 180) / Math.PI,
+        offsetZ: off.along,
+        zLimit: CHASSIS_TOLERANCE,
       };
-      // The painted lines are 15 cm wide: standing on a line counts as inside.
-      if (marginMinus < -LANE_LINE_TOLERANCE || marginPlus < -LANE_LINE_TOLERANCE) return { ok: false, reason: 'Outside the quay transfer lanes', location: 'GROUND', label: null, guide };
-      if (Math.abs(yawErr) > QUAY_YAW_TOLERANCE) return { ok: false, reason: 'Not square to the transfer lanes', location: 'GROUND', label: null, guide };
-      const lane = Math.round((pose.position.x - x0 - 1.5) / 3) + 1;
-      return { ok: true, reason: null, location: 'GROUND', label: `TRANSFER LANE ${lane}`, guide };
+      const verdict = (reason: string | null): PlacementVerdict => ({ ok: !reason, reason, location: 'TRUCK', label, guide });
+      if (t.mission !== 'DISCHARGE' || t.cargoId) return verdict(`Truck ${t.plate} is not taking cargo`);
+      if (t.state !== 'PARKED') return verdict(`Truck ${t.plate} not parked: wait for it to stop`);
+      if (Math.abs(off.across) > CHASSIS_TOLERANCE || Math.abs(off.along) > CHASSIS_TOLERANCE) return verdict('Not on the chassis cones: lift and realign');
+      if (Math.abs(yawErr) > CHASSIS_YAW_TOLERANCE) return verdict('Not square to the chassis');
+      return verdict(null);
     }
 
     if (onQuay) return { ok: false, reason: `Load to ${formatSlot(v, assigned)}`, location: 'GROUND', label: null };
@@ -1015,7 +1172,15 @@ export class ShipOperations implements CargoWorldRules {
   }
 
   seatingTarget(c: WorldContainer, pose: Pose): SeatingTarget | null {
-    if (pose.position.x < QUAY_EDGE_X) return null;
+    if (pose.position.x < QUAY_EDGE_X) {
+      // Chassis cones guide a box landed close to a waiting truck's centre.
+      const t = this.truckUnder(c, pose);
+      if (!t || !this.trucks.accepting(t)) return null;
+      const off = this.trucks.offsetOf(t, pose.position, pose.yaw);
+      if (Math.hypot(off.across, off.along) > SEAT_CAPTURE || Math.abs(wrapHalfTurn(off.yaw)) > 0.08) return null;
+      const p = this.trucks.trailerPose(t);
+      return { x: p.x, z: p.z, yaw: p.yaw + Math.round(off.yaw / Math.PI) * Math.PI };
+    }
     const cell = this.geometry.nearestCell(pose.position.x, pose.position.z, lengthUnits(c.instance.type.size));
     if (!cell || Math.hypot(cell.dx, cell.dz) > SEAT_CAPTURE || Math.abs(wrapHalfTurn(pose.yaw)) > 0.08) return null;
     return { x: this.geometry.rowX(cell.rowIndex), z: this.geometry.slotZ(cell.bayIndex, cell.half), yaw: Math.round(pose.yaw / Math.PI) * Math.PI };
@@ -1030,7 +1195,8 @@ export class ShipOperations implements CargoWorldRules {
       e.slot = e.assignedSlot;
       e.lifecycle.transition('POSITIONED');
       e.lifecycle.transition('SECURING');
-      if (this.loadJob === id) this.loadJob = null;
+      const q = this.exportQueue.indexOf(id);
+      if (q >= 0) this.exportQueue.splice(q, 1);
       // Automatic twistlocks lock as it lands; the lashing gang does the rest.
       this.lashing.fit(id, e.slot, e.container.type, 'RELEASED');
       if (e.slot.zone === 'HOLD') {
@@ -1040,6 +1206,15 @@ export class ShipOperations implements CargoWorldRules {
         this.postContainerWork(e, 'SECURE');
         this.refreshLashingStatus(id);
         this.say(`${id} positioned at ${formatSlot(this.plan.vessel, e.slot)}. Lashing gang securing.`, 'ok');
+      }
+    } else if (verdict.location === 'TRUCK') {
+      const t = this.truckUnder(c, { position: c.position, yaw: c.yaw });
+      e.lifecycle.transition('ON_TRUCK');
+      if (t) this.trucks.cargoPlaced(t, c);
+      e.quayLocation = verdict.label;
+      if (e.direction === 'IMPORT' && e.transferredAt === null) {
+        e.transferredAt = this.time;
+        this.say(`${id} discharged to ${verdict.label}. ${this.remainingImports().length} left to discharge.`, 'ok');
       }
     } else {
       e.lifecycle.transition('AWAITING_TRUCK');

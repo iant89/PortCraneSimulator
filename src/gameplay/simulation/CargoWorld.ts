@@ -12,7 +12,7 @@ import type { ContainerLifecycle, PhysicalLocation } from '../cargo/ContainerLif
  * seating cones, manifest updates) plug in through `CargoWorldRules`.
  */
 
-export type StaticKind = 'QUAY' | 'HULL' | 'HATCH' | 'SUPERSTRUCTURE' | 'BULKHEAD' | 'FLOOR';
+export type StaticKind = 'QUAY' | 'HULL' | 'HATCH' | 'SUPERSTRUCTURE' | 'BULKHEAD' | 'FLOOR' | 'TRUCK';
 
 export interface StaticBox {
   id: string;
@@ -71,6 +71,9 @@ export interface PlacementGuide {
   /** Yaw error and its allowed limit, degrees (+ = counter-clockwise from above). */
   yawErrorDeg: number;
   yawLimitDeg: number;
+  /** Along-target offset (z, gantry direction) and its tolerance, m, for targets with ends (a chassis). */
+  offsetZ?: number;
+  zLimit?: number;
 }
 
 export const ANYWHERE: PlacementVerdict = { ok: true, reason: null, location: 'GROUND', label: null };
@@ -219,6 +222,15 @@ export class CargoWorld {
     const b = this.statics.find((s) => s.id === id);
     if (b && b.enabled !== enabled) {
       b.enabled = enabled;
+      this.version++;
+    }
+  }
+
+  /** Remove a static box (a truck that has left the berth). */
+  removeStatic(id: string): void {
+    const i = this.statics.findIndex((s) => s.id === id);
+    if (i >= 0) {
+      this.statics.splice(i, 1);
       this.version++;
     }
   }

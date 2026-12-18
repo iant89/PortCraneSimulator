@@ -12,7 +12,7 @@ import { DEFAULT_GROUND_CREW, groundCrewConfig } from '../gameplay/crew/GroundCr
 import { LashingSystem } from '../gameplay/lashing/LashingSystem';
 import { SafetySystem } from '../gameplay/safety/SafetySystem';
 import { TestOperator } from './autopilot';
-import { FAST_CREW } from './helpers';
+import { FAST_CREW, FAST_TRUCKS } from './helpers';
 
 const SAFE_Y = 18;
 const feeder = getVesselClass('coastal-feeder');
@@ -25,7 +25,7 @@ const berth = (opts: { seed?: number; importShare?: number; exports?: number; ha
     hatchWorkBays: opts.hatchWorkBays ?? 0,
   });
   const crane = getCraneGeneration(3);
-  const ops = new ShipOperations(plan, crane, opts.crew ?? FAST_CREW);
+  const ops = new ShipOperations(plan, crane, opts.crew ?? FAST_CREW, FAST_TRUCKS);
   const [g0, g1] = ops.gantryRange();
   crane.gantry.travelMin = g0;
   crane.gantry.travelMax = g1;
@@ -186,6 +186,7 @@ describe('ground crew at work (spec §8.1, §9.1)', { timeout: 60000 }, () => {
     const job = ops.currentJob();
     const id = job.containerId!;
     const e = ops.manifest.get(id)!;
+    expect(op.waitUntil(() => e.lifecycle.state === 'BEING_LOADED', 120)).toBe(true);
     const c = ops.world.get(id)!;
     expect(op.moveAndLand(c.position.x, c.position.z, SAFE_Y)).toBe(true);
     op.lock();

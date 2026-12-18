@@ -3,8 +3,8 @@ import type { PlacementGuide } from '../../gameplay/simulation/CargoWorld';
 const cm = (m: number) => `${m >= 0 ? '+' : '−'}${Math.abs(m * 100).toFixed(0)}`;
 
 /**
- * Top-down alignment sensor for setting a container onto a target (quay lanes
- * now, truck trailers later). Shows the box against the target lines with the
+ * Top-down alignment sensor for setting a container onto a target (a truck
+ * chassis, or any target that reports a PlacementGuide). Shows the box against the target lines with the
  * clearance on each side in centimetres, and the yaw error.
  */
 export function PlacementSensor({ guide, ok }: { guide: PlacementGuide; ok: boolean }) {
@@ -22,7 +22,7 @@ export function PlacementSensor({ guide, ok }: { guide: PlacementGuide; ok: bool
         <line x1={0} x2={0} y1={-4} y2={44} className="lane-line" />
         <line x1={tw} x2={tw} y1={-4} y2={44} className="lane-line" />
         <g transform={`rotate(${-guide.yawErrorDeg} ${cx} 20)`}>
-          <rect x={cx - cw / 2} y={20 - len / 2} width={cw} height={len} className={`box ${ok ? 'ok' : 'bad'}`} />
+          <rect x={cx - cw / 2} y={20 - len / 2 - (guide.offsetZ ?? 0) * scale} width={cw} height={len} className={`box ${ok ? 'ok' : 'bad'}`} />
         </g>
       </svg>
       <div className="readout">
@@ -33,6 +33,13 @@ export function PlacementSensor({ guide, ok }: { guide: PlacementGuide; ok: bool
         </span>
         <span className={side(guide.marginPlus)}>{cm(guide.marginPlus)} cm ▶</span>
       </div>
+      {guide.offsetZ !== undefined && guide.zLimit !== undefined && (
+        <div className="readout">
+          <span className={Math.abs(guide.offsetZ) <= guide.zLimit ? 'ok' : 'bad'}>
+            GANTRY {cm(guide.offsetZ)} cm / ±{(guide.zLimit * 100).toFixed(0)}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

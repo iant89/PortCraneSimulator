@@ -40,7 +40,7 @@ export interface RadioMessage {
   id: number;
   /** Shift time, s. */
   t: number;
-  from: 'CMS' | 'SPREADER' | 'OPERATOR' | 'CREW' | 'SAFETY';
+  from: 'CMS' | 'SPREADER' | 'OPERATOR' | 'CREW' | 'SAFETY' | 'TRUCK';
   text: string;
   level: 'info' | 'ok' | 'warn';
 }

@@ -397,3 +397,18 @@ describe('Stage 2+ scenarios (spec §28 H–L)', () => {
   it.todo('Test K: complete ship turnaround respects dependencies and securing (Stage 6)');
   it.todo('Test L: night shift lighting and visibility (Stage 7)');
 });
+
+describe('premium crane release', () => {
+  it('settles shortly after the operator releases the stick (no shaper tail)', async () => {
+    const { makeSim, runFor } = await import('./helpers');
+    const { getCraneGeneration } = await import('../gameplay/crane/cranePresets');
+    const { NEUTRAL_INPUT } = await import('../gameplay/input/CraneInput');
+    const sim = makeSim({ crane: getCraneGeneration(5), initialCableLength: 30, initialTrolleyPosition: 10 });
+    let cmd = 0.8;
+    sim.setInputProvider(() => ({ ...NEUTRAL_INPUT, trolleyVertical: cmd }));
+    runFor(sim, 8);
+    cmd = 0;
+    runFor(sim, 20);
+    expect(Math.abs(sim.trolley.state.velocity)).toBeLessThan(0.1);
+  });
+});

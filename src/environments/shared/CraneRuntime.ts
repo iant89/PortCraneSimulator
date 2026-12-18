@@ -8,6 +8,7 @@ import type { WindSettings } from '../../gameplay/environment/WindSystem';
 import { GamepadSource, InputSystem, KeyboardSource, VirtualJoystickSource } from '../../gameplay/input/InputSystem';
 import type { CameraMode, CraneScene } from './CraneScene';
 import type { WebGPURenderer } from 'three/webgpu';
+import { debugBridge, liveDebug } from '../../engine/debug/debugSettings';
 import { SoundSystem } from '../../engine/audio/SoundSystem';
 import { REFUSAL_TEXT, type SpreaderEvent } from '../../gameplay/spreader/SpreaderSystem';
 import type { LampId } from './OperatorCab';
@@ -192,6 +193,8 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     };
     this.input.addSource(this.keyboard);
     this.input.addSource(this.joysticks);
+    debugBridge.active = this;
+    if (liveDebug.value.exposeRuntime) (window as unknown as { __pcs: unknown }).__pcs = this;
     const pad = new GamepadSource();
     pad.onButton = (b) => {
       if (b === 'lock') this.requestLock();
@@ -324,7 +327,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.lastFrameTime = now;
     this.lastPresented = now;
 
-    const result = this.runner.frame(deltaMs / 1000);
+    const result = this.runner.frame((deltaMs / 1000) * liveDebug.value.timeScale);
     this.renderState = result.renderState;
     if (result.clamped) this.stats.clampedFrames++;
     // Time-weighted (half a second), so slow frame rates read true quickly.
@@ -658,6 +661,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   }
 
   dispose(): void {
+    if (debugBridge.active === this) debugBridge.active = null;
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.keyboard.dispose();

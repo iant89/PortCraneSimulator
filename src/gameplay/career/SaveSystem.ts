@@ -99,6 +99,7 @@ export const sanitizeCareer = (raw: unknown): CareerState | null => {
     activeCraneId: active,
     cranes,
     stats: sanitizeStats(raw.stats),
+    ...(raw.cheated === true ? { cheated: true } : {}),
   };
 };
 

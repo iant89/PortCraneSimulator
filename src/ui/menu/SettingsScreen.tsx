@@ -31,7 +31,7 @@ const prettyKey = (code: string): string => {
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-function Toggle({ label, on, onChange, hint }: { label: string; on: boolean; onChange: (v: boolean) => void; hint?: string }) {
+export function Toggle({ label, on, onChange, hint }: { label: string; on: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
     <div className="row">
       <span>
@@ -45,7 +45,7 @@ function Toggle({ label, on, onChange, hint }: { label: string; on: boolean; onC
   );
 }
 
-function Slider({ label, value, min, max, step, onChange, format = pct, hint }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; format?: (v: number) => string; hint?: string }) {
+export function Slider({ label, value, min, max, step, onChange, format = pct, hint }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; format?: (v: number) => string; hint?: string }) {
   return (
     <label className="row">
       <span>
@@ -58,7 +58,7 @@ function Slider({ label, value, min, max, step, onChange, format = pct, hint }: 
   );
 }
 
-function Choice<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: Array<{ id: T; label: string }>; onChange: (v: T) => void }) {
+export function Choice<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: Array<{ id: T; label: string }>; onChange: (v: T) => void }) {
   return (
     <div className="row">
       <span>{label}</span>
@@ -73,7 +73,7 @@ function Choice<T extends string | number>({ label, value, options, onChange }: 
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <>
       <h3>{title}</h3>

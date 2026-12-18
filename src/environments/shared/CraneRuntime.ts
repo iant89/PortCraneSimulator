@@ -7,7 +7,7 @@ import type { AntiSwayLevel, CraneConfig } from '../../gameplay/crane/CraneConfi
 import type { WindSettings } from '../../gameplay/environment/WindSystem';
 import { GamepadSource, InputSystem, KeyboardSource, VirtualJoystickSource } from '../../gameplay/input/InputSystem';
 import type { CameraMode, CraneScene } from './CraneScene';
-import type { WebGPURenderer } from 'three/webgpu';
+import type { PerspectiveCamera, WebGPURenderer } from 'three/webgpu';
 import { SoundSystem } from '../../engine/audio/SoundSystem';
 import { REFUSAL_TEXT, type SpreaderEvent } from '../../gameplay/spreader/SpreaderSystem';
 import type { LampId } from './OperatorCab';
@@ -349,7 +349,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.updateLamps();
     this.scene.update(this.renderState, state.input, state.wind.velocityAtLoad, { lamps: this.operator.lamps }, deltaMs / 1000);
     this.handleEnvironmentEvents(this.sim.environment.drainEvents());
-    const camera = this.scene.cameras[this.cameraMode];
+    const camera = this.activeCamera();
     this.scene.updateEnvironment(camera, state.wind.velocityAtLoad, deltaMs / 1000);
     const env = this.sim.environment.state;
     const silent = this.userPaused || this.hiddenPause;
@@ -377,7 +377,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.renderer.toneMappingExposure = 1 + 0.3 * darkness;
     if (output.graphics.reflections) this.scene.envView?.updateReflections(this.renderer, deltaMs / 1000);
     else this.scene.envView?.clearReflections();
-    output.render(this.scene.cameras[this.cameraMode]);
+    output.render(this.activeCamera());
     output.presented(now, deltaMs);
     const cpu = performance.now() - cpuStart;
     this.cpuEma += (cpu - this.cpuEma) * 0.05;
@@ -422,6 +422,11 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
 
   /** Environment hook, once per rendered frame after the physics steps. */
   protected onFrame(_dt: number): void {}
+
+  /** The camera rendered this frame (environments can show another view, such as a yard camera). */
+  protected activeCamera(): PerspectiveCamera {
+    return this.scene.cameras[this.cameraMode];
+  }
 
   protected instrumentData(state: CraneSimulationState): InstrumentData {
     return {

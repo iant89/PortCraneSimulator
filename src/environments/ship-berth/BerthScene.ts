@@ -17,6 +17,8 @@ import type { WorldContainer } from '../../gameplay/simulation/CargoWorld';
 import type { EnvironmentSystem } from '../../gameplay/environment/EnvironmentSystem';
 import type { Fixture } from '../../gameplay/environment/LightingModel';
 import { setTruckLights } from './truckVisuals';
+import { AscYardView } from './ascVisuals';
+import type { AscYard } from '../../gameplay/yard/AscYard';
 
 const WATER_Y = -3.2;
 /** Quay length drawn (m): far beyond the clear-air fog distance. */
@@ -47,13 +49,18 @@ export class BerthScene extends CraneScene {
   private readonly navLights: THREE.MeshStandardMaterial[] = [];
   /** Quay, ship structure and scenery that never move (merged into few draws once built). */
   private readonly statics = new THREE.Group();
-
+  /** Automated stacking crane yard behind the quay road. */
+  readonly asc: AscYardView | null;
+  /** An ASC camera is on screen: its low-light gain lifts the dark (yard cameras are built for night work). */
+  ascCameraGain = false;
 
   constructor(
     config: CraneConfig,
     private readonly ops: ShipOperations,
+    yard: AscYard | null = null,
   ) {
     super(config, [...ops.world.containers.values()][0].instance);
+    this.asc = yard ? new AscYardView(yard) : null;
     this.clearFogFar = 900;
     const sc = this.sun.shadow.camera;
     sc.left = -120;
@@ -65,6 +72,10 @@ export class BerthScene extends CraneScene {
     this.scene.add(this.statics);
     this.buildQuay();
     this.buildShip();
+    if (this.asc) {
+      this.statics.add(this.asc.statics);
+      this.scene.add(this.asc.dynamic);
+    }
     this.batchStatic(this.statics);
     // Neighbouring cranes and ships are static scenery groups too.
     for (const child of this.statics.children) if (child instanceof THREE.Group && !this.hatchPanels.some((p) => p.includes(child))) this.batchStatic(child);
@@ -176,31 +187,8 @@ export class BerthScene extends CraneScene {
       buildNeighbourCrane(500, false, 0x3c6e9e, 0xe4e2da),
       buildYard(-SCENERY_REACH, SCENERY_REACH, [-100, 100]),
     );
-    // Container yard beyond the backreach (scenery).
-    const colors = [0x1f5d8c, 0xb5332e, 0x2f7d4a, 0xd88b1f, 0x6b6f75, 0x7a2f8c, 0x2b8c8c];
-    const geo = new THREE.BoxGeometry(2.438, 2.591, 12.192);
-    const count = 360;
-    const yard = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.3 }), count);
-    yard.castShadow = true;
-    yard.receiveShadow = true;
-    const m = new THREE.Matrix4();
-    let i = 0;
-    for (let blockZ = -90; blockZ <= 90 && i < count; blockZ += 30) {
-      for (let row = 0; row < 10 && i < count; row++) {
-        const tiers = 1 + ((row * 7 + blockZ) % 4 + 4) % 4;
-        for (let tier = 0; tier < tiers && i < count; tier++) {
-          m.makeTranslation(-48 - row * 2.8, 1.3 + tier * 2.6, blockZ);
-          yard.setMatrixAt(i, m);
-          yard.setColorAt(i, new THREE.Color(colors[(row + tier * 3 + Math.abs(blockZ)) % colors.length]));
-          i++;
-        }
-      }
-    }
-    yard.count = i;
-    this.statics.add(yard);
-    const shed = box(30, 12, 80, mat(0xc9c6bc, 0.85, 0.1));
-    shed.position.set(-110, 6, -20);
-    this.statics.add(shed);
+    // The ASC yard (ascVisuals) fills the ground behind the road here; its light masts glow beyond the landside lanes.
+    for (const z of [-80, -48, -16, 16, 48, 80]) this.scenicMasts.push([-156, z]);
   }
 
   // ---------------------------------------------------------------------------
@@ -629,6 +617,7 @@ export class BerthScene extends CraneScene {
     this.shipLamps.emissiveIntensity = s.light.floodlights.SHIP ? 1.5 + 2 * d : 0;
     for (const m of this.navLights) m.emissiveIntensity = 0.4 + 2.5 * d;
     setTruckLights(s.light.headlights, d);
+    if (this.ascCameraGain) this.hemi.intensity = Math.max(this.hemi.intensity, 1.5 * d);
   }
 
   // ---------------------------------------------------------------------------
@@ -656,6 +645,7 @@ export class BerthScene extends CraneScene {
     });
 
     this.updateTrucks(dt);
+    this.asc?.update(dt);
 
     // Lashing gear and the crew.
     this.gear.update();
@@ -664,6 +654,11 @@ export class BerthScene extends CraneScene {
       const f = this.crewFigures.get(m.id)!;
       f.update(m, dt, Math.atan2(cabEye.x - m.position.x, cabEye.z - m.position.z));
     }
+  }
+
+  override resize(width: number, height: number): void {
+    super.resize(width, height);
+    this.asc?.resize(width, height);
   }
 
   /** Show the current job: a beacon over the box to pick up, and a ghost where it must go. */

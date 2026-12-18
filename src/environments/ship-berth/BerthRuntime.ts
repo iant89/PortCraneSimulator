@@ -14,6 +14,9 @@ import { CareerSession, type ShiftSetup } from '../../gameplay/career/CareerSess
 import type { CareerSystem } from '../../gameplay/career/CareerSystem';
 import type { SaveSystem } from '../../gameplay/career/SaveSystem';
 import type { LedgerEntry, LedgerTotals } from '../../gameplay/career/ShiftLedger';
+import { AscYard, type AscCrane } from '../../gameplay/yard/AscYard';
+import { ASC_VIEWS, type AscCameraView } from './ascVisuals';
+import type { PerspectiveCamera } from 'three/webgpu';
 
 /** A shift worked for the career (pay is banked and saved); absent for practice. */
 export interface CareerShift {
@@ -66,6 +69,36 @@ export interface BerthSnapshot {
   safety: { violations: number; warnings: number; fines: number; last: string | null };
   /** Shift pay (career shifts only). */
   pay: PaySnapshot | null;
+  /** The ASC remote-operator console, while its cameras are on screen. */
+  asc: AscConsoleSnapshot | null;
+}
+
+export interface AscCraneRow {
+  id: string;
+  phase: AscCrane['phase'];
+  remote: boolean;
+}
+
+export interface AscConsoleSnapshot {
+  craneId: string;
+  view: AscCameraView;
+  phase: AscCrane['phase'];
+  job: string | null;
+  /** Spreader over: bay/row label of the nearest slot. */
+  position: string;
+  gantryX: number;
+  gantrySpeed: number;
+  trolleySpeed: number;
+  hoistHeight: number;
+  loadTonnes: number | null;
+  locked: boolean;
+  remoteWaiting: boolean;
+  remoteLabel: string | null;
+  moves: number;
+  log: string[];
+  cranes: AscCraneRow[];
+  yardBoxes: number;
+  yardMoves: number;
 }
 
 /**
@@ -76,6 +109,11 @@ export interface BerthSnapshot {
 export class BerthRuntime extends CraneRuntime<BerthScene> {
   readonly ops: ShipOperations;
   readonly session: CareerSession | null;
+  /** Automated stacking cranes working the yard behind the berth. */
+  readonly yard: AscYard;
+  /** Watching an ASC through its remote-operator cameras (null: the quay crane's own cameras). */
+  private ascView: { craneId: string; view: AscCameraView } | null = null;
+  private yardTime = NaN;
 
   constructor(craneConfig: CraneConfig, readonly scenario: BerthScenario, conditions: ShiftConditions = DEFAULT_CONDITIONS, careerShift: CareerShift | null = null) {
     const vessel = getVesselClass(scenario.vesselClassId);
@@ -100,8 +138,10 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
         seed: (scenario.options.seed ?? 1) * 31 + 7,
       },
     });
-    super(sim, new BerthScene(crane, ops));
+    const yard = new AscYard(scenario.options.seed ?? 1);
+    super(sim, new BerthScene(crane, ops, yard));
     this.ops = ops;
+    this.yard = yard;
     ops.craneZ = startZ;
     ops.bindCrane(sim);
     this.session = careerShift ? new CareerSession(careerShift.career, ops, careerShift.setup, careerShift.saves, () => sim.environment.state.timeOfDay) : null;
@@ -112,6 +152,11 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
   /** Keep a container in view on the cab displays when nothing is under the spreader. */
   protected override onFrame(): void {
     for (const e of this.ops.drainEvents()) this.radio(e.from ?? 'CMS', e.text, e.level);
+    // The yard runs on simulation time: it pauses with the game.
+    const t = this.sim.state.time;
+    if (!Number.isNaN(this.yardTime)) this.yard.step(Math.min(t - this.yardTime, 0.5));
+    this.yardTime = t;
+    this.yard.drainEvents();
     const job = this.ops.currentJob();
     if (job.containerId) this.sim.setFocus(job.containerId);
     const target = job.targetSlot && job.containerId ? this.targetMarker(job) : this.truckMarker(job);
@@ -145,6 +190,83 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     const centre = this.ops.stowage.centreOf(slot, c.instance.type);
     if (Number.isNaN(centre.y)) return null;
     return { slot, centre, dims: c.instance.type.dimensions };
+  }
+
+  // --- ASC remote-operator cameras ---------------------------------------------
+
+  protected override activeCamera(): PerspectiveCamera {
+    const v = this.ascView;
+    const cr = v && this.yard.crane(v.craneId);
+    if (cr && this.scene.asc) return this.scene.asc.aimCamera(cr, v.view);
+    return super.activeCamera();
+  }
+
+  get ascCameraOn(): boolean {
+    return this.ascView !== null;
+  }
+
+  /** Show an ASC's camera (keeps the current crane/view when omitted); null returns to the quay crane. */
+  setAscView(craneId?: string | null, view?: AscCameraView): void {
+    if (craneId === null) {
+      this.ascView = null;
+      this.yard.watching = null;
+      this.scene.ascCameraGain = false;
+      return;
+    }
+    this.scene.ascCameraGain = true;
+    const id = craneId ?? this.ascView?.craneId ?? this.yard.cranes[0].id;
+    this.ascView = { craneId: id, view: view ?? this.ascView?.view ?? 'TROLLEY' };
+    this.yard.watching = id;
+  }
+
+  /** Step through the cranes (dir ±1) or the camera views. */
+  cycleAsc(dir: 1 | -1): void {
+    const ids = this.yard.cranes.map((c) => c.id);
+    const i = ids.indexOf(this.ascView?.craneId ?? ids[0]);
+    this.setAscView(ids[(i + dir + ids.length) % ids.length]);
+  }
+
+  cycleAscView(): void {
+    const v = this.ascView?.view ?? 'TROLLEY';
+    this.setAscView(undefined, ASC_VIEWS[(ASC_VIEWS.indexOf(v) + 1) % ASC_VIEWS.length]);
+  }
+
+  /** Remote operator approves the landing the watched ASC is holding for. */
+  approveAscLanding(): boolean {
+    return this.ascView ? this.yard.approveRemote(this.ascView.craneId) : false;
+  }
+
+  private ascSnapshot(): AscConsoleSnapshot | null {
+    const v = this.ascView;
+    const cr = v && this.yard.crane(v.craneId);
+    if (!v || !cr) return null;
+    const y = this.yard;
+    const c = y.config;
+    const bay = Math.round((c.stackWaterX - cr.gantry.pos) / c.bayPitch - 0.5);
+    const row = Math.round((cr.trolley.pos - y.blocks[cr.block].centreZ) / c.rowPitch + (c.rows - 1) / 2);
+    const position =
+      cr.gantry.pos > c.stackWaterX ? 'WS transfer' : bay >= c.bays ? 'LS transfer' : `B${String(bay + 1).padStart(2, '0')} R${Math.min(c.rows, Math.max(1, row + 1))}`;
+    const job = cr.job;
+    return {
+      craneId: cr.id,
+      view: v.view,
+      phase: cr.phase,
+      job: job ? `${job.kind.replace('_', ' ')} · ${job.boxId} · ${y.describe(job.from)} → ${y.describe(job.to)}` : null,
+      position,
+      gantryX: cr.gantry.pos,
+      gantrySpeed: cr.gantry.vel,
+      trolleySpeed: cr.trolley.vel,
+      hoistHeight: cr.hoist.pos,
+      loadTonnes: cr.carrying ? cr.carrying.mass / 1000 : null,
+      locked: cr.locked,
+      remoteWaiting: !!cr.remote?.waiting,
+      remoteLabel: cr.remote?.waiting && job ? `${cr.leg === 0 ? 'Pick from' : 'Land on'} road truck at ${y.describe(cr.leg === 0 ? job.from : job.to)}` : null,
+      moves: cr.movesDone,
+      log: cr.log.slice(0, 4),
+      cranes: y.cranes.map((k) => ({ id: k.id, phase: k.phase, remote: !!k.remote?.waiting })),
+      yardBoxes: y.boxCount,
+      yardMoves: y.cranes.reduce((n, k) => n + k.movesDone, 0),
+    };
   }
 
   protected override instrumentData(state: CraneSimulationState): InstrumentData {
@@ -181,6 +303,7 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
       trucks: this.ops.trucks.active().map((t) => ({ id: t.id, plate: t.plate, lane: t.lane, mission: t.mission, cargo: t.cargoId, status: this.ops.trucks.status(t) })),
       crew: this.ops.crew.members.map((m) => ({ id: m.id, name: m.name, role: m.role, activity: m.activity, task: m.order?.label ?? null, waitingFor: m.waitingFor })),
       safety: { violations: safety.count(), warnings: safety.warnings, fines: safety.totalPenalties, last: last ? last.text : null },
+      asc: this.ascSnapshot(),
       pay: this.session
         ? { totals: { ...this.session.ledger.totals }, recent: this.session.recent.slice(0, 4), entries: this.session.ledger.entries, balance: this.session.career.balance, version: this.session.ledger.version }
         : null,

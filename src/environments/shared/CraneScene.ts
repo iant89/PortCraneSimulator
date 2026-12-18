@@ -328,7 +328,7 @@ export abstract class CraneScene {
     this.envView.update(this.environment, camera, windVelocity, dt);
     const s = this.environment.state;
     // Work lights: real candela, exposed like everything else (barely visible by day, dominant at night).
-    const cd = this.environment.config.fixtures.workLights.intensityCd / 2;
+    const cd = this.environment.lighting.workLightCd;
     for (const l of this.workLights) l.intensity = this.workLightsOn ? this.envView.candela(cd) : 0;
     this.cab.setEnvironment(this.envView.darkness, s.weather.rain, dt);
   }

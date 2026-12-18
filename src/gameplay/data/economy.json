@@ -1,0 +1,40 @@
+{
+  "$comment": "Pay and penalties (spec 23). Credits (cr). Balancing data: no code changes needed. There is no time pressure: productivity only adds a bonus at the end of a call, nothing is ever lost for working slowly.",
+  "move": {
+    "base": { "20ft": 320, "40ft": 460, "45ft": 520 },
+    "perTonne": 6,
+    "hold": 60
+  },
+  "accuracy": {
+    "excellentWithin": 0.03,
+    "goodWithin": 0.06,
+    "excellentBonus": 0.3,
+    "goodBonus": 0.12
+  },
+  "safe": {
+    "gentleLandingBelow": 0.35,
+    "bonus": 0.1
+  },
+  "completion": {
+    "base": 1500,
+    "perMove": 60,
+    "cleanBonus": 0.4,
+    "failedChecksFactor": 0.25
+  },
+  "productivity": {
+    "targetMovesPerHour": [6, 9, 12, 14, 16],
+    "minShare": 0.5,
+    "perMoveAtTarget": 50,
+    "maxShare": 1.5
+  },
+  "penalties": {
+    "damagedContainer": 2500,
+    "damagePerMps": 2000,
+    "droppedAbove": 2.0,
+    "droppedContainer": 12000,
+    "collisionMin": 150,
+    "collisionPerMps": 900,
+    "collisionThreshold": 0.15,
+    "overload": 1500
+  }
+}

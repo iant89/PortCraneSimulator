@@ -20,6 +20,12 @@ export interface LinearDriveConfig {
   motorMaxForce: number;
   /** Time constant of the motor's torque response, s (old motors are sluggish). */
   motorResponseTime: number;
+  /**
+   * Extra retarding force available while slowing down, N: disc brakes or
+   * regenerative braking working with the motors. Absent/0 = the drive
+   * motors alone do the service braking.
+   */
+  serviceBrakeForce?: number;
   /** Time constant of the drive's speed regulator, s. */
   speedLoopTimeConstant: number;
   /** Speed below which the holding brake sets when the command is neutral, m/s. */
@@ -94,6 +100,40 @@ export interface SpreaderCapabilityConfig {
 
 export type AntiSwayLevel = 0 | 1 | 2 | 3 | 4;
 
+/**
+ * Operator cab equipment (spec §19.2 OPERATOR CAB). Instrumentation levels:
+ * 0 analogue gauges and lamps, 1 digital readouts, 2 crane management
+ * terminal, 3 load monitoring with sway trace.
+ */
+export interface CabConfig {
+  instrumentation: 0 | 1 | 2 | 3;
+  /** Trolley-mounted CCTV looking down the ropes at the spreader. */
+  cctv: boolean;
+  /** Heated, wiped floor window (night and rain visibility). */
+  floorWindow: boolean;
+}
+
+/** Crane-mounted floodlights (spec §19.2 LIGHTING), luminous intensity straight down, cd. */
+export interface CraneLightingConfig {
+  /** Total of all boom floodlights. */
+  boomIntensityCd: number;
+  /** Total of the trolley work lights. */
+  workIntensityCd: number;
+}
+
+/** How the crane is built and painted (spec §19.4: different structural appearance). */
+export interface CraneAppearance {
+  /** Riveted lattice boom (older cranes) or welded box girders. */
+  boom: 'lattice' | 'box';
+  /** Main structure paint, hex. */
+  paint: string;
+  /** Stays, stripes and trim, hex. */
+  accent: string;
+  /** Trolley and cab shell, hex. */
+  trolley: string;
+  cab: 'classic' | 'modern' | 'panoramic';
+}
+
 export interface CraneConfig {
   id: string;
   name: string;
@@ -107,7 +147,34 @@ export interface CraneConfig {
   spreader: SpreaderCapabilityConfig;
   /** Anti-sway level installed on this crane (independently upgradeable, spec §32.4). */
   antiSwayLevel: AntiSwayLevel;
+  /** Cab equipment; defaults from the generation when absent. */
+  cab?: CabConfig;
+  /** Crane floodlights; defaults from the environment data when absent. */
+  lighting?: CraneLightingConfig;
+  /** Structure and paint; defaults from the generation when absent. */
+  appearance?: CraneAppearance;
 }
+
+const DEFAULT_CABS: CabConfig[] = [
+  { instrumentation: 0, cctv: false, floorWindow: false },
+  { instrumentation: 1, cctv: false, floorWindow: true },
+  { instrumentation: 2, cctv: false, floorWindow: true },
+  { instrumentation: 3, cctv: true, floorWindow: true },
+  { instrumentation: 3, cctv: true, floorWindow: true },
+];
+
+const DEFAULT_LOOKS: CraneAppearance[] = [
+  { boom: 'lattice', paint: '#b8402f', accent: '#ece6d8', trolley: '#5d5348', cab: 'classic' },
+  { boom: 'lattice', paint: '#d88a1c', accent: '#2f3a44', trolley: '#3f4a55', cab: 'classic' },
+  { boom: 'box', paint: '#d9dde0', accent: '#c23b2a', trolley: '#3d5f86', cab: 'modern' },
+  { boom: 'box', paint: '#e9ecef', accent: '#1d6fb8', trolley: '#1f3d63', cab: 'panoramic' },
+  { boom: 'box', paint: '#f4f5f6', accent: '#0f8a6a', trolley: '#202a33', cab: 'panoramic' },
+];
+
+const genIndex = (c: CraneConfig) => Math.min(4, Math.max(0, Math.round(c.generation) - 1));
+
+export const cabOf = (c: CraneConfig): CabConfig => c.cab ?? DEFAULT_CABS[genIndex(c)];
+export const appearanceOf = (c: CraneConfig): CraneAppearance => c.appearance ?? DEFAULT_LOOKS[genIndex(c)];
 
 const isPositive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const isNonNegative = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -175,6 +242,13 @@ export const validateCraneConfig = (config: CraneConfig): string[] => {
   need(isNonNegative(config.structure.liftBelowQuay), 'structure.liftBelowQuay must be >= 0');
 
   need([0, 1, 2, 3, 4].includes(config.antiSwayLevel), 'antiSwayLevel must be 0..4');
+  if (config.cab) need([0, 1, 2, 3].includes(config.cab.instrumentation), 'cab.instrumentation must be 0..3');
+  if (config.lighting) {
+    need(isNonNegative(config.lighting.boomIntensityCd), 'lighting.boomIntensityCd must be >= 0');
+    need(isNonNegative(config.lighting.workIntensityCd), 'lighting.workIntensityCd must be >= 0');
+  }
+  need(config.spreader.compatibleSizes.length > 0, 'spreader.compatibleSizes must not be empty');
+  need(isPositive(config.spreader.twistlockTime), 'spreader.twistlockTime must be > 0');
   return errors;
 };
 

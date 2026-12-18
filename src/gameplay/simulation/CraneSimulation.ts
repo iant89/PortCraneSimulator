@@ -239,7 +239,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     this.hoist = new HoistDrive(this.config.hoist, options.initialCableLength ?? 20);
     this.wind = new WindSystem();
     if (options.wind) this.wind.configure(options.wind);
-    this.environment = new EnvironmentSystem(options.environment, this.config.structure.suspensionHeight);
+    this.environment = new EnvironmentSystem(options.environment, this.config.structure.suspensionHeight, this.config.lighting);
     this.antiSway = new AntiSwaySystem(options.antiSwayLevel ?? this.config.antiSwayLevel, this.dt);
 
     const placement = options.containerPlacement;

@@ -2,6 +2,7 @@ import { SeededRandom } from '../../engine/math/random';
 import { clamp, DEG } from '../../engine/math/scalar';
 import type { Vec3 } from '../../engine/math/vec3';
 import { ENVIRONMENT_CONFIG, WEATHER_CONDITIONS, type EnvironmentConfig, type WeatherCondition, type WeatherParameters } from './EnvironmentConfig';
+import type { CraneLightingConfig } from '../crane/CraneConfig';
 import { LightingModel, type CranePose, type FixtureSwitches } from './LightingModel';
 import type { WindSystem } from './WindSystem';
 
@@ -137,10 +138,10 @@ export class EnvironmentSystem {
   private readonly events: EnvironmentEvent[] = [];
   private lastPhase: DayPhase | null = null;
 
-  constructor(options: Partial<EnvironmentOptions> = {}, craneSuspensionHeight = 38) {
+  constructor(options: Partial<EnvironmentOptions> = {}, craneSuspensionHeight = 38, craneLights?: CraneLightingConfig) {
     this.options = { ...DEFAULT_ENVIRONMENT, ...options };
     this.config = this.options.config ?? ENVIRONMENT_CONFIG;
-    this.lighting = new LightingModel(this.config.fixtures, craneSuspensionHeight);
+    this.lighting = new LightingModel(this.config.fixtures, craneSuspensionHeight, craneLights);
     this.rng = new SeededRandom(this.options.seed);
     const initial = this.options.weather === 'dynamic' ? this.options.initialWeather : this.options.weather;
     const p = this.config.weather.conditions[initial];

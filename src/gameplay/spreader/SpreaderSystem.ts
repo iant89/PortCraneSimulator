@@ -192,8 +192,12 @@ export class SpreaderSystem {
     return this.state.twistlockState === 'LOCKING' || this.state.twistlockState === 'UNLOCKING';
   }
 
+  /** Observer for gameplay systems (the operator's drain is unaffected). */
+  listener: ((event: SpreaderEvent) => void) | null = null;
+
   emit(event: SpreaderEvent): void {
     this.events.push(event);
+    this.listener?.(event);
   }
 
   /** Events since the last drain, oldest first. */

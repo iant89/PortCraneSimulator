@@ -1,0 +1,51 @@
+{
+  "$comment": "Ground crew, lashing and safety balancing (spec 8, 9, 32.2). SI units: metres, seconds, m/s. Gameplay values, not regulations.",
+  "crew": {
+    "lashers": 4,
+    "signalmen": 1,
+    "walkSpeed": 1.4,
+    "climbSpeed": 0.45,
+    "inspectTime": 2.5,
+    "confirmTime": 1.0,
+    "signalTime": 1.2,
+    "safeStandOff": 0.7
+  },
+  "work": {
+    "turnbuckleSlacken": 3.5,
+    "rodRemove": 4.5,
+    "twistlockUnlock": 3,
+    "rodFit": 5.5,
+    "turnbuckleTighten": 4,
+    "twistlockLock": 3,
+    "cleatRelease": 2.5,
+    "cleatFit": 3
+  },
+  "reach": {
+    "$comment": "Height above (and below) a working platform a crew member can reach by hand, with a lashing rod, or with a twistlock pole.",
+    "hand": 2.0,
+    "rod": 3.0,
+    "pole": 6.0,
+    "below": 0.8
+  },
+  "hatch": {
+    "$comment": "Hydraulic folding hatch covers: panel fold angle, rad; angular speed and acceleration of the hydraulic rams.",
+    "openAngle": 1.5708,
+    "maxRate": 0.075,
+    "acceleration": 0.05,
+    "cleatsPerCover": 4
+  },
+  "safety": {
+    "dangerMargin": 0.5,
+    "clearanceRadius": 0.5,
+    "stopGrace": 2.0,
+    "stopSpeed": 0.08,
+    "warningsBeforeFine": 1,
+    "penalties": {
+      "UNAUTHORIZED_LIFT": 500,
+      "LIFT_BEFORE_CLEARANCE": 2500,
+      "LOAD_OVER_CREW": 4000,
+      "IGNORED_STOP": 3000,
+      "UNSUPPORTED_RELEASE": 1500
+    }
+  }
+}

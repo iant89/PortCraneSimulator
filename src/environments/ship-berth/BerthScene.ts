@@ -10,6 +10,7 @@ import type { StaticBox } from '../../gameplay/simulation/CargoWorld';
 import { box, containerTexture, CraneScene, mat } from '../shared/CraneScene';
 import type { CabControlsState } from '../shared/OperatorCab';
 import { buildContainerGroup, containerParts, lineColor } from './containerVisuals';
+import { CrewFigure, LashingGear } from './crewVisuals';
 
 const WATER_Y = -3.2;
 const HULL_TOP = DECK_BASE_Y;
@@ -20,8 +21,10 @@ export class BerthScene extends CraneScene {
   private readonly instanced = new Map<string, THREE.InstancedMesh>();
   private worldVersion = -1;
   private attachedShown: string | null = null;
-  private readonly hatchMeshes: THREE.Object3D[] = [];
-  private readonly hatchHome: THREE.Vector3[] = [];
+  /** Hinged hatch panels per bay: [fore, aft]. */
+  private readonly hatchPanels: Array<[THREE.Group, THREE.Group]> = [];
+  private readonly crewFigures = new Map<string, CrewFigure>();
+  private readonly gear: LashingGear;
   private readonly beacon: THREE.Group;
   private readonly ghost: THREE.Mesh;
   private time = 0;
@@ -43,6 +46,13 @@ export class BerthScene extends CraneScene {
     this.buildQuay();
     this.buildShip();
     this.buildContainerInstances();
+    this.gear = new LashingGear(ops.lashing, ops.hatches);
+    this.scene.add(this.gear.group);
+    for (const m of ops.crew.members) {
+      const f = new CrewFigure(m.role);
+      this.crewFigures.set(m.id, f);
+      this.scene.add(f.group);
+    }
     this.beacon = this.buildBeacon();
     this.ghost = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1),
@@ -201,22 +211,30 @@ export class BerthScene extends CraneScene {
       m.position.set((b.min.x + b.max.x) / 2, (top + bottom) / 2, (b.min.z + b.max.z) / 2);
       this.scene.add(m);
     }
-    // Hatch covers.
+    // Folding hatch covers: two panels per hold, hinged at their outer bottom edges.
     const hatchMat = mat(0x34503f, 0.65, 0.3);
-    for (const b of this.ops.world.statics.filter((s) => s.kind === 'HATCH')) {
-      const grp = new THREE.Group();
-      const panel = box(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z, hatchMat);
-      grp.add(panel);
-      for (let k = -2; k <= 2; k++) {
-        const rib = box(0.25, 0.08, b.max.z - b.min.z - 0.2, mat(0x2a4033, 0.7, 0.3));
-        rib.position.set((k * (b.max.x - b.min.x)) / 5.5, (b.max.y - b.min.y) / 2 + 0.04, 0);
-        grp.add(rib);
-      }
-      const home = new THREE.Vector3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
-      grp.position.copy(home);
-      this.scene.add(grp);
-      this.hatchMeshes.push(grp);
-      this.hatchHome.push(home);
+    const ribMat = mat(0x2a4033, 0.7, 0.3);
+    for (const b of this.ops.world.statics.filter((s) => s.kind === 'HATCH' && s.id === this.ops.geometry.hatchId(Number(s.id.split('-')[1])))) {
+      const width = b.max.x - b.min.x;
+      const depth = b.max.y - b.min.y;
+      const half = (b.max.z - b.min.z) / 2;
+      const cx = (b.min.x + b.max.x) / 2;
+      const panels = (['FORE', 'AFT'] as const).map((which) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(cx, b.min.y, which === 'FORE' ? b.min.z : b.max.z);
+        const dir = which === 'FORE' ? 1 : -1;
+        const panel = box(width, depth, half - 0.02, hatchMat);
+        panel.position.set(0, depth / 2, (dir * half) / 2);
+        pivot.add(panel);
+        for (let k = -2; k <= 2; k++) {
+          const rib = box(0.25, 0.08, half - 0.2, ribMat);
+          rib.position.set((k * width) / 5.5, depth + 0.04, (dir * half) / 2);
+          pivot.add(rib);
+        }
+        this.scene.add(pivot);
+        return pivot;
+      }) as [THREE.Group, THREE.Group];
+      this.hatchPanels.push(panels);
     }
     this.buildSuperstructure();
     this.buildNameBoard();
@@ -376,16 +394,20 @@ export class BerthScene extends CraneScene {
     super.update(state, input, windVelocity, cab, dt);
     this.container.visible = attached !== null;
 
-    // Hatch covers: lift, swing ashore behind the crane, set down.
-    this.hatchMeshes.forEach((h, b) => {
-      const p = this.ops.hatchOpenness(b);
-      const home = this.hatchHome[b];
-      const lift = Math.min(1, p / 0.25);
-      const across = Math.min(1, Math.max(0, (p - 0.25) / 0.5));
-      const down = Math.min(1, Math.max(0, (p - 0.75) / 0.25));
-      const ashoreX = -30;
-      h.position.set(home.x + (ashoreX - home.x) * across, home.y + 14 * lift - (14 + home.y - 0.5) * down, home.z);
+    // Hatch covers fold up on their hinges as the hydraulics move them.
+    this.hatchPanels.forEach(([fore, aft], b) => {
+      const a = this.ops.hatchOpenness(b) * this.ops.crewConfig.hatch.openAngle;
+      fore.rotation.x = -a;
+      aft.rotation.x = a;
     });
+
+    // Lashing gear and the crew.
+    this.gear.update();
+    const cabEye = this.cameras.cab.getWorldPosition(new THREE.Vector3());
+    for (const m of this.ops.crew.members) {
+      const f = this.crewFigures.get(m.id)!;
+      f.update(m, dt, Math.atan2(cabEye.x - m.position.x, cabEye.z - m.position.z));
+    }
   }
 
   /** Show the current job: a beacon over the box to pick up, and a ghost where it must go. */

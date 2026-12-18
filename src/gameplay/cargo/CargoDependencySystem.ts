@@ -27,7 +27,8 @@ export type LoadingViolationCode =
   | 'OVERWEIGHT'
   | 'HATCH_CLOSED'
   | 'HATCH_OPEN'
-  | 'NO_REEFER_SOCKET';
+  | 'NO_REEFER_SOCKET'
+  | 'LASHING_INCOMPLETE';
 
 export interface LoadingViolation {
   code: LoadingViolationCode;
@@ -48,6 +49,11 @@ export interface LoadingCheckOptions {
 export class CargoDependencySystem {
   /** Hatch covers that are open, by bay index. */
   readonly openHatches = new Set<number>();
+  /**
+   * Lashing hook (Stage 4): why a container cannot yet carry another on this
+   * cell half (its top lashings are not fitted), or null.
+   */
+  lashingBlock: ((belowId: string, half: HalfIndex) => string | null) | null = null;
 
   constructor(
     readonly geometry: VesselGeometry,
@@ -179,6 +185,10 @@ export class CargoDependencySystem {
         if (units === 1 && lengthUnits(b[0].type.size) === 2) add('STRUCTURAL', '20 ft container cannot stand mid-span on a 40 ft container');
         if (units === 2 && b.length === 2 && b[0] !== b[1] && Math.abs(b[0].type.dimensions.height - b[1].type.dimensions.height) > 1e-3) {
           add('STRUCTURAL', '20 ft containers beneath are different heights');
+        }
+        if (this.lashingBlock) {
+          const why = halves.map((h, i) => this.lashingBlock!(b[i].containerId, h)).find((x) => x);
+          if (why) add('LASHING_INCOMPLETE', why);
         }
       }
     }

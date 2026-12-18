@@ -1621,3 +1621,150 @@ button {
     grid-column: span 1;
   }
 }
+
+/* --- Stage 4: ground crew, signals, safety ---------------------------------- */
+.signal-badge {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--mono);
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--panel-edge);
+}
+.signal-badge span {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+.signal-badge b {
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.signal-badge.ok b {
+  color: var(--green);
+}
+.signal-badge.info b {
+  color: #7cc4ff;
+}
+.signal-badge.warn {
+  border-color: rgba(255, 176, 32, 0.5);
+}
+.signal-badge.warn b {
+  color: var(--amber);
+}
+.signal-badge.bad {
+  background: rgba(224, 64, 42, 0.22);
+  border-color: var(--red);
+  animation: signal-flash 0.6s steps(2) infinite;
+}
+.signal-badge.bad b {
+  color: #ff8a73;
+}
+.signal-badge.dim b {
+  color: var(--muted);
+  font-weight: 500;
+}
+@keyframes signal-flash {
+  50% {
+    background: rgba(224, 64, 42, 0.05);
+  }
+}
+.job-signal {
+  margin-top: 6px;
+}
+.crew-card {
+  position: absolute;
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  top: 222px;
+  width: min(340px, calc(100vw - 20px));
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  border-left: 3px solid #7cc4ff;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  pointer-events: none;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.crew-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.crew-list li {
+  display: grid;
+  grid-template-columns: 82px 1fr;
+  gap: 6px;
+  white-space: nowrap;
+}
+.crew-list li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crew-list li i {
+  color: var(--muted);
+  font-style: normal;
+}
+.crew-list li.wait span {
+  color: var(--amber);
+}
+.crew-list li.idle span {
+  color: var(--muted);
+}
+.safety-line {
+  border-top: 1px solid var(--panel-edge);
+  padding-top: 5px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.safety-line.ok {
+  color: var(--green);
+}
+.safety-line.warn {
+  color: var(--amber);
+}
+.safety-line.bad {
+  color: #ff8a73;
+}
+.safety-last {
+  color: var(--muted);
+  letter-spacing: 0;
+  margin-top: 2px;
+  white-space: normal;
+}
+@media (max-width: 900px) {
+  .crew-card {
+    top: 92px;
+    font-size: 10px;
+    padding: 5px 8px;
+    max-height: 40vh;
+    overflow: hidden;
+  }
+  .signal-badge b {
+    font-size: 13px;
+  }
+}
+@media (max-height: 520px) {
+  .job-signal {
+    margin-top: 3px;
+  }
+  .signal-badge {
+    padding: 1px 6px;
+  }
+  .signal-badge b {
+    font-size: 12px;
+  }
+  .crew-card {
+    max-height: 55vh;
+  }
+}

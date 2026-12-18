@@ -8,6 +8,7 @@ import { CRANE_PRESETS, getCranePreset } from '../../gameplay/crane/cranePresets
 import { OperatorHud } from '../../ui/components/OperatorHud';
 import { OperatorControls } from '../../ui/components/OperatorControls';
 import { ManifestPanel } from '../../ui/components/ManifestPanel';
+import { CrewPanel, SignalBadge } from '../../ui/components/CrewPanel';
 import { MenuBackground } from '../../ui/menu/MenuBackground';
 
 const rendererPreference = (): RendererPreference => {
@@ -82,6 +83,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
   const [camera, setCamera] = useState<CameraMode>('cab');
   const [paused, setPaused] = useState(false);
   const [showManifest, setShowManifest] = useState(() => window.innerWidth > 1200);
+  const [showCrew, setShowCrew] = useState(() => window.innerWidth > 900);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -114,6 +116,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
       if (e.code === 'KeyP') setPaused((p) => !p);
       if (e.code === 'KeyC') onCameraChange(camera === 'cab' ? 'orbit' : camera === 'orbit' ? 'side' : 'cab');
       if (e.code === 'KeyM') setShowManifest((m) => !m);
+      if (e.code === 'KeyG') setShowCrew((c) => !c);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -134,7 +137,6 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
   const op = telemetry?.operator;
   const job = berth?.job;
   const placement = telemetry?.state.placement;
-  const st = telemetry?.state.container.record.state;
 
   return (
     <div className={`sandbox berth ${showManifest ? 'manifest-open' : ''}`}>
@@ -154,6 +156,9 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
         <div className="seg">
           {onOpenMenu && <button onClick={onOpenMenu}>Menu</button>}
           <button onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
+          <button className={showCrew ? 'on' : ''} onClick={() => setShowCrew(!showCrew)}>
+            Crew
+          </button>
           <button className={showManifest ? 'on' : ''} onClick={() => setShowManifest(!showManifest)}>
             Manifest
           </button>
@@ -166,7 +171,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
           shiftTime={op.shiftTime}
           containersHandled={runtime?.ops.manifest.summary().completedTransfers ?? 0}
           earnings={null}
-          crewClearance={st === 'SECURED' || st === 'UNLASHING' ? false : st === 'CLEARED' ? true : null}
+          crewClearance={berth?.crewClearance ?? null}
           shipProgress={berth?.progress ?? null}
           alerts={alerts}
         />
@@ -186,8 +191,15 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
           <div className={`job-status ${placement ? (placement.verdict.ok ? 'ok' : 'bad') : ''}`}>
             {placement ? (placement.verdict.ok ? `Release OK${placement.verdict.label ? `: ${placement.verdict.label}` : ''}` : placement.verdict.reason) : job.status}
           </div>
+          {berth && !showCrew && (
+            <div className="job-signal">
+              <SignalBadge signal={berth.signal} />
+            </div>
+          )}
         </div>
       )}
+
+      {berth && showCrew && <CrewPanel berth={berth} />}
 
       {showManifest && runtime && berth && (
         <aside className="side right manifest-side">
@@ -195,7 +207,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
         </aside>
       )}
 
-      <OperatorControls runtime={runtime} telemetry={telemetry} camera={camera} extraHint="M manifest" />
+      <OperatorControls runtime={runtime} telemetry={telemetry} camera={camera} extraHint="M manifest · G crew" />
 
       {error && <div className="error">Renderer failed to start: {error}</div>}
     </div>

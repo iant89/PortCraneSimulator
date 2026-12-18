@@ -7,6 +7,7 @@ import {
   footprintOf,
   pointFootprintDistance,
   type CargoWorldRules,
+  type PlacementGuide,
   type PlacementVerdict,
   type Pose,
   type SeatingTarget,
@@ -96,6 +97,8 @@ export const BERTH_PLACEMENT: VesselPlacement = { portSideX: QUAY_EDGE_X + 1.5, 
 const SLOT_TOLERANCE = 0.12;
 const SLOT_YAW_TOLERANCE = (2.5 * Math.PI) / 180;
 const SEAT_CAPTURE = 0.35;
+/** Slack beyond the painted lane edge (m): lines are 0.15 m wide. */
+const LANE_LINE_TOLERANCE = 0.1;
 const QUAY_YAW_TOLERANCE = (6 * Math.PI) / 180;
 const LEVEL_TOLERANCE = 0.06;
 /** How long the landed signal stays up, s. */
@@ -975,10 +978,25 @@ export class ShipOperations implements CargoWorldRules {
       // Discharged (or re-handled) cargo goes to the quay transfer lanes.
       if (!onQuay) return { ok: false, reason: pose.position.x >= QUAY_EDGE_X ? 'No stowage assignment: discharge to the quay transfer lanes' : 'Set down on the quay deck, not on other cargo', location: 'GROUND', label: null };
       const [x0, x1] = IMPORT_LANES_X;
-      if (pose.position.x - type.dimensions.width / 2 < x0 || pose.position.x + type.dimensions.width / 2 > x1) return { ok: false, reason: 'Outside the quay transfer lanes', location: 'GROUND', label: null };
-      if (Math.abs(wrapHalfTurn(pose.yaw)) > QUAY_YAW_TOLERANCE) return { ok: false, reason: 'Not square to the transfer lanes', location: 'GROUND', label: null };
+      const half = type.dimensions.width / 2;
+      const marginMinus = pose.position.x - half - x0;
+      const marginPlus = x1 - (pose.position.x + half);
+      const yawErr = wrapHalfTurn(pose.yaw);
+      const guide: PlacementGuide = {
+        target: 'TRANSFER LANES',
+        width: type.dimensions.width,
+        targetWidth: x1 - x0,
+        offsetX: pose.position.x - (x0 + x1) / 2,
+        marginMinus,
+        marginPlus,
+        yawErrorDeg: (yawErr * 180) / Math.PI,
+        yawLimitDeg: (QUAY_YAW_TOLERANCE * 180) / Math.PI,
+      };
+      // The painted lines are 15 cm wide: standing on a line counts as inside.
+      if (marginMinus < -LANE_LINE_TOLERANCE || marginPlus < -LANE_LINE_TOLERANCE) return { ok: false, reason: 'Outside the quay transfer lanes', location: 'GROUND', label: null, guide };
+      if (Math.abs(yawErr) > QUAY_YAW_TOLERANCE) return { ok: false, reason: 'Not square to the transfer lanes', location: 'GROUND', label: null, guide };
       const lane = Math.round((pose.position.x - x0 - 1.5) / 3) + 1;
-      return { ok: true, reason: null, location: 'GROUND', label: `TRANSFER LANE ${lane}` };
+      return { ok: true, reason: null, location: 'GROUND', label: `TRANSFER LANE ${lane}`, guide };
     }
 
     if (onQuay) return { ok: false, reason: `Load to ${formatSlot(v, assigned)}`, location: 'GROUND', label: null };

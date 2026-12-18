@@ -48,6 +48,29 @@ export interface PlacementVerdict {
   location: PhysicalLocation;
   /** Human-readable position, e.g. "BAY 14 ROW 02 TIER 84". */
   label: string | null;
+  /** Live alignment readout for the operator's sensor (reusable for trailers, chassis, slots). */
+  guide?: PlacementGuide;
+}
+
+/**
+ * Container-versus-target readout. Margins are the gap, in metres, between each
+ * container side and the target boundary: positive = inside, negative = overhanging.
+ */
+export interface PlacementGuide {
+  /** Target the container is being set into, e.g. "TRANSFER LANES". */
+  target: string;
+  /** Container width across the target (m). */
+  width: number;
+  /** Target width across x (m). */
+  targetWidth: number;
+  /** Container centre offset from the target centre across x (m, +x toward the ship). */
+  offsetX: number;
+  /** Margin on the −x side (toward the yard) and +x side (toward the ship). */
+  marginMinus: number;
+  marginPlus: number;
+  /** Yaw error and its allowed limit, degrees (+ = counter-clockwise from above). */
+  yawErrorDeg: number;
+  yawLimitDeg: number;
 }
 
 export const ANYWHERE: PlacementVerdict = { ok: true, reason: null, location: 'GROUND', label: null };

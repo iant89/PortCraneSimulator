@@ -84,7 +84,8 @@ export class SoundSystem {
   private bus: Buses | null = null;
   private horn: { stop: () => void } | null = null;
   private drives: { trolley: DriveVoice; gantry: DriveVoice; hoist: DriveVoice; rumble: GainNode; telescope: GainNode } | null = null;
-  private truckEngine: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode } | null = null;
+  private truckEngine: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode; pan: StereoPannerNode } | null = null;
+  private lastSquelch = -Infinity;
   private ambience: Ambience | null = null;
   private ambienceAt = 0;
   private nextDistant = 0;
@@ -479,9 +480,10 @@ export class SoundSystem {
 
   /**
    * Quay trucks: one diesel voice for the traffic, as loud as the nearest
-   * engines (gain falls off with distance from the cab, rises with speed).
+   * engines (gain falls off with distance from the cab, rises with speed),
+   * panned toward where that truck is from the listener (spec §22 positional audio).
    */
-  setTrucks(trucks: Array<{ distance: number; speed: number }>, silent = false): void {
+  setTrucks(trucks: Array<{ distance: number; speed: number; pan?: number }>, silent = false): void {
     const ctx = this.ready();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -491,7 +493,8 @@ export class SoundSystem {
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = 320;
-      lp.connect(gain).connect(this.bus!.ambience);
+      const pan = ctx.createStereoPanner();
+      lp.connect(gain).connect(pan).connect(this.bus!.ambience);
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
       const osc2 = ctx.createOscillator();
@@ -502,22 +505,68 @@ export class SoundSystem {
       osc2.connect(g2).connect(lp);
       osc.start();
       osc2.start();
-      this.truckEngine = { osc, osc2, gain };
+      this.truckEngine = { osc, osc2, gain, pan };
     }
     let level = 0;
     let rev = 0;
+    let pan = 0;
     for (const t of trucks) {
       const near = 1 / (1 + (t.distance / 25) ** 2);
       const load = 0.35 + Math.min(Math.abs(t.speed) / 6, 1);
       if (near * load > level) {
         level = near * load;
         rev = Math.min(Math.abs(t.speed) / 8, 1);
+        pan = t.pan ?? 0;
       }
     }
     const e = this.truckEngine;
     e.osc.frequency.setTargetAtTime(32 + 38 * rev, now, 0.3);
     e.osc2.frequency.setTargetAtTime((32 + 38 * rev) * 1.5, now, 0.3);
     e.gain.gain.setTargetAtTime(silent ? 0 : 0.22 * level, now, 0.3);
+    e.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.3);
+  }
+
+  /**
+   * A truck's air brakes as it stops under the crane or at the gate: a sharp
+   * hiss, quieter with distance and panned toward the truck.
+   */
+  airBrake(distance: number, pan = 0): void {
+    const near = 1 / (1 + (distance / 30) ** 2);
+    if (near < 0.05) return;
+    this.caption('Truck air brakes hiss', 'ambience');
+    const ctx = this.ready();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    p.connect(this.bus!.ambience);
+    // Release valve "pssh", then the brief chuff of the spring brake.
+    this.burst(ctx, p, t, { type: 'highpass', freq: 2600, q: 0.7, peak: 0.35 * near, decay: 0.9 });
+    this.burst(ctx, p, t + 0.05, { type: 'bandpass', freq: 5200, q: 1.2, peak: 0.18 * near, decay: 0.5 });
+    this.burst(ctx, p, t + 0.95, { type: 'bandpass', freq: 900, q: 1.5, peak: 0.12 * near, decay: 0.25 });
+  }
+
+  /**
+   * Radio squelch: the click and short noise tail of a handheld keying up,
+   * ahead of a crew, truck or CMS call (spec §22 ground crew radio).
+   */
+  radioSquelch(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    if (t - this.lastSquelch < 1.2) return;
+    this.lastSquelch = t;
+    const out = this.bus!.alerts;
+    this.burst(ctx, out, t, { type: 'bandpass', freq: 1800, q: 0.9, peak: 0.09, decay: 0.12 });
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.value = 1250;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.035, t + 0.13);
+    g.gain.setValueAtTime(0.0001, t + 0.19);
+    osc.connect(g).connect(out);
+    osc.start(t + 0.13);
+    osc.stop(t + 0.2);
   }
 
   /**

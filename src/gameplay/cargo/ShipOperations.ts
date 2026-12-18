@@ -15,7 +15,7 @@ import {
   type WorldContainer,
   type ApproachTarget,
 } from '../simulation/CargoWorld';
-import { ContainerLifecycle, HARD_LANDING_SPEED } from './ContainerLifecycle';
+import { ContainerLifecycle, HARD_LANDING_SPEED, type ContainerLifecycleState, type DamageCondition } from './ContainerLifecycle';
 import { lengthUnits, type ContainerSize } from './ContainerTypes';
 import { CargoDependencySystem } from './CargoDependencySystem';
 import { CargoManifestSystem, type ManifestEntry } from './CargoManifestSystem';
@@ -133,6 +133,35 @@ export interface CraneView {
   targetId: string | null;
 }
 
+/**
+ * How far a port call has got, as stored in a save (spec §27 SaveSystem:
+ * current operation state). It is a checkpoint of finished moves: every
+ * import that reached a truck and every export set into its stowage
+ * position. On resume the ship is regenerated from its seed and these moves
+ * are put back, so the same ship comes alongside with the same cargo left
+ * to work. Work that was in progress (a box on the hook, lashings half off,
+ * a hatch cover open) starts again from its resting state: the crew relashes
+ * nothing, but redoes unfinished unlashing, and covers start closed.
+ */
+export interface CallProgress {
+  /** Shift time, s. */
+  time: number;
+  timeline: { startedAt: number; dischargeDoneAt: number | null; loadDoneAt: number | null };
+  counters: { crewOrders: number; hatchCycles: number; collisions: number };
+  /** Imports handed to a truck: when, and where they went. */
+  discharged: Array<{ id: string; at: number; quay: string | null }>;
+  /** Exports set into their stowage position. */
+  loaded: Array<{ id: string; at: number }>;
+  /** Containers with landing or impact damage so far. */
+  damage: Array<{ id: string } & DamageCondition>;
+  /** Safety record so far (warnings and fines already charged). */
+  violations: Array<Omit<SafetyViolation, 'id'>>;
+}
+
+/** Lifecycle paths a finished move took, replayed through the state machine on resume. */
+const DISCHARGED_PATH: readonly ContainerLifecycleState[] = ['UNLASHING', 'CLEARED', 'HOOKING', 'HOOKED', 'SUSPENDED', 'PLACED', 'RELEASED', 'ON_TRUCK'];
+const LOADED_PATH: readonly ContainerLifecycleState[] = ['BEING_LOADED', 'HOOKING', 'HOOKED', 'SUSPENDED', 'PLACED', 'RELEASED', 'POSITIONED', 'SECURING', 'FULLY_SECURED'];
+
 /** Hatch procedure in progress for a bay. */
 export type HatchProcedure = 'OPEN' | 'CLOSE';
 
@@ -203,12 +232,21 @@ export class ShipOperations implements CargoWorldRules {
   private move: MoveTrack | null = null;
   private overloaded = false;
   private readonly damaged = new Set<string>();
+  /** Containers whose move has been recorded (paid), so a checkpoint never counts one twice. */
+  private readonly moved = new Set<string>();
+  /** Set while the constructor runs, so a resumed call cannot complete before anyone listens. */
+  private constructing = true;
+  /** Why a saved checkpoint could not be applied (the call then starts from the beginning), or null. */
+  readonly resumeRejected: string | null = null;
+  /** A saved checkpoint was applied. */
+  readonly resumed: boolean = false;
 
   constructor(
     readonly plan: PortCallPlan,
     public crane: CraneConfig,
     crew: GroundCrewOverrides = {},
     trucks: TruckOverrides = {},
+    resume: CallProgress | null = null,
   ) {
     this.crewConfig = groundCrewConfig(crew);
     this.truckConfig = truckConfig(trucks);
@@ -226,7 +264,127 @@ export class ShipOperations implements CargoWorldRules {
     this.hatches = new HatchCoverSystem(this.geometry, this.layout, this.crewConfig.hatch, this.world);
     this.wireSystems();
     this.world.rules = this;
+    if (resume) {
+      const problem = this.checkProgress(resume);
+      if (problem) this.resumeRejected = problem;
+      else {
+        this.applyProgress(resume);
+        this.resumed = true;
+      }
+    }
     this.update(0);
+    this.constructing = false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Checkpoints (save and resume)
+  // ---------------------------------------------------------------------------
+
+  /** The call's progress as a checkpoint for the save file. */
+  progress(): CallProgress {
+    const all = this.manifest.all();
+    const discharged = all
+      .filter((e) => e.direction === 'IMPORT' && (e.transferredAt !== null || this.moved.has(e.container.containerId)))
+      .map((e) => ({ id: e.container.containerId, at: e.transferredAt ?? this.time, quay: e.quayLocation }));
+    const loaded = all
+      .filter((e) => e.direction === 'EXPORT' && (e.slot !== null || this.moved.has(e.container.containerId)))
+      .map((e) => ({ id: e.container.containerId, at: e.transferredAt ?? this.time }));
+    const damage = all
+      .filter((e) => e.lifecycle.record.damage.hardLandings > 0 || e.lifecycle.record.damage.damaged)
+      .map((e) => ({ id: e.container.containerId, ...e.lifecycle.record.damage }));
+    return {
+      time: this.time,
+      timeline: { ...this.timeline },
+      counters: { ...this.counters },
+      discharged,
+      loaded,
+      damage,
+      violations: this.safety.violations.map(({ id: _id, ...v }) => v),
+    };
+  }
+
+  /** Does a checkpoint fit this ship and cargo? Returns the reason it does not, or null. */
+  private checkProgress(p: CallProgress): string | null {
+    for (const d of p.discharged) {
+      const e = this.manifest.get(d.id);
+      if (!e || e.direction !== 'IMPORT' || !e.slot) return `${d.id} is not an import aboard this ship`;
+    }
+    for (const l of p.loaded) {
+      const e = this.manifest.get(l.id);
+      if (!e || e.direction !== 'EXPORT' || !e.assignedSlot || !this.yard.has(l.id)) return `${l.id} is not an export for this ship`;
+    }
+    // Nothing can have left from under cargo that is still aboard (stack and hatch dependencies).
+    const gone = new Set(p.discharged.map((d) => d.id));
+    const graph = this.deps.dependencyGraph();
+    for (const id of gone) {
+      const first = (graph.get(id) ?? []).find((x) => !gone.has(x));
+      if (first) return `${id} cannot have left before ${first}`;
+    }
+    return null;
+  }
+
+  /** Put a checkpoint's finished moves back on the freshly generated call. */
+  private applyProgress(p: CallProgress): void {
+    const replay = (l: ContainerLifecycle, path: readonly ContainerLifecycleState[]) => {
+      for (const s of path) l.transition(s);
+      l.setSpreaderConnection('DISCONNECTED');
+    };
+    // Discharged imports: top tiers first, gone ashore on their trucks.
+    const discharged = p.discharged
+      .map((d) => ({ d, e: this.manifest.get(d.id)! }))
+      .sort((a, b) => (a.e.slot!.zone === b.e.slot!.zone ? b.e.slot!.tierIndex - a.e.slot!.tierIndex : a.e.slot!.zone === 'DECK' ? -1 : 1));
+    for (const { d, e } of discharged) {
+      const id = d.id;
+      this.stowage.remove(id);
+      this.lashing.remove(id);
+      this.world.removeContainer(id);
+      e.slot = null;
+      replay(e.lifecycle, DISCHARGED_PATH);
+      e.lifecycle.setLocation('TRUCK');
+      e.transferredAt = d.at;
+      e.quayLocation = d.quay?.startsWith('DEPARTED') ? d.quay : d.quay ? `DEPARTED · ${d.quay}` : 'DEPARTED';
+      this.moved.add(id);
+    }
+    // Loaded exports: holds first, bottom tiers first, each standing on what is below it.
+    const loaded = p.loaded
+      .map((l) => ({ l, e: this.manifest.get(l.id)! }))
+      .sort((a, b) => (a.e.assignedSlot!.zone === b.e.assignedSlot!.zone ? a.e.assignedSlot!.tierIndex - b.e.assignedSlot!.tierIndex : a.e.assignedSlot!.zone === 'HOLD' ? -1 : 1));
+    for (const { l, e } of loaded) {
+      const id = l.id;
+      const slot = e.assignedSlot!;
+      const c = this.yard.get(id)!;
+      this.yard.delete(id);
+      this.stowage.place({ containerId: id, slot, type: e.container.type, grossMass: e.container.grossMass });
+      c.position = this.stowage.centreOf(slot, e.container.type);
+      c.yaw = 0;
+      c.attached = false;
+      this.world.addContainer(c);
+      this.lashing.fit(id, slot, e.container.type, 'SECURED');
+      e.slot = slot;
+      replay(e.lifecycle, LOADED_PATH);
+      e.lifecycle.setLocation('SHIP');
+      e.transferredAt = l.at;
+      e.quayLocation = null;
+      this.moved.add(id);
+    }
+    for (const d of p.damage) {
+      const e = this.manifest.get(d.id);
+      if (!e) continue;
+      e.lifecycle.record.damage = { worstImpactSpeed: d.worstImpactSpeed, hardLandings: d.hardLandings, damaged: d.damaged };
+      if (d.damaged) this.damaged.add(d.id);
+    }
+    this.safety.restore(p.violations);
+    this.time = p.time;
+    Object.assign(this.timeline, p.timeline);
+    Object.assign(this.counters, p.counters);
+    if (this.remainingImports().length === 0) {
+      this.phase = 'LOAD';
+      this.timeline.dischargeDoneAt ??= this.time;
+    }
+    this.world.touch();
+    this.manifest.touch();
+    const left = this.remainingImports().length + this.remainingExports().length;
+    this.say(`Resuming ${this.plan.identity.name}: ${p.discharged.length} discharged, ${p.loaded.length} loaded, ${left} moves left.`, 'info');
   }
 
   // ---------------------------------------------------------------------------
@@ -963,7 +1121,7 @@ export class ShipOperations implements CargoWorldRules {
     if (this.phase === 'LOAD') {
       this.callForwardLoad();
       this.dispatchTrucks();
-      if (!this.loadJob && this.remainingExports().length === 0 && !this.securingPending() && !this.hatchBusy()) {
+      if (!this.constructing && !this.loadJob && this.remainingExports().length === 0 && !this.securingPending() && !this.hatchBusy()) {
         const open = [...Array(this.geometry.vessel.bays).keys()].filter((b) => this.hatches.condition(b) !== 'CLOSED_CLEATED');
         if (open.length) {
           this.requestHatch('CLOSE', open[0]);
@@ -1347,6 +1505,7 @@ export class ShipOperations implements CargoWorldRules {
     const id = e.container.containerId;
     const m = this.move?.containerId === id ? this.move : null;
     this.move = null;
+    this.moved.add(id);
     if (e.direction !== 'IMPORT' && e.direction !== 'EXPORT') return;
     this.emitRecord({
       type: 'MOVE',

@@ -91,6 +91,7 @@ class AxisController {
   private holdTarget: number | null = null;
   private readonly history: Float64Array;
   private head = 0;
+  private lastPosition = 0;
 
   constructor(private readonly dt: number) {
     this.history = new Float64Array(Math.ceil(MAX_PERIOD / dt) + 2);
@@ -103,6 +104,7 @@ class AxisController {
     this.holdTarget = null;
     this.history.fill(0);
     this.head = 0;
+    this.lastPosition = 0;
   }
 
   private delayed(delaySeconds: number): number {
@@ -143,6 +145,12 @@ class AxisController {
       shaped = 0.25 * this.delayed(0) + 0.5 * this.delayed(period / 2) + 0.25 * this.delayed(period);
     }
 
+    // Releasing the stick means stop now. The shaper tail would otherwise keep the
+    // carriage creeping for up to a whole pendulum period (10+ s on a long cable)
+    // after the operator let go; swing feedback and the drive's braking limits
+    // take care of the stop.
+    if (Math.abs(inp.operatorVelocity) < 1e-6) shaped = 0;
+
     // Swing sensor with lag.
     this.measured += (inp.swingAngle - this.measured) * lagFactor(dt, p.sensorLag);
 
@@ -165,9 +173,19 @@ class AxisController {
 
     // Precision positioning: hold the load over the spot where the operator stopped.
     let holding = false;
+    const carriageSpeed = Math.abs(inp.carriagePosition - this.lastPosition) / dt;
+    this.lastPosition = inp.carriagePosition;
     if (p.positionHold && Math.abs(inp.operatorVelocity) < 1e-6 && Math.abs(shaped) < 0.01) {
       const loadOffset = length * Math.sin(this.equilibrium);
-      if (this.holdTarget === null) this.holdTarget = inp.carriagePosition + loadOffset;
+      // Latch the hold point only once the carriage has nearly stopped, so it
+      // does not drag the carriage back to where the stick was released.
+      if (carriageSpeed > 0.05) this.holdTarget = null;
+      else if (this.holdTarget === null) this.holdTarget = inp.carriagePosition + loadOffset;
+      if (this.holdTarget === null) {
+        correction = clamp(correction, -p.authority * inp.maxSpeed, p.authority * inp.maxSpeed);
+        this.correction = correction;
+        return { velocityReference: shaped + correction, shapedVelocity: shaped, correction, correctiveAcceleration: 0, measuredSwing: this.measured, equilibriumSwing: this.equilibrium, holding: false };
+      }
       const carriageTarget = this.holdTarget - loadOffset;
       correction += p.positionGain * (carriageTarget - inp.carriagePosition);
       holding = true;

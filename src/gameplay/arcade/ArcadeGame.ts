@@ -34,6 +34,10 @@ export interface ArcadeTruck {
   state: ArcadeTruckState;
   /** Where it parks relative to the crane's gantry position, m. */
   offset: number;
+  /** Where it is parked (or heading to park) along the berth, m. */
+  parkZ: number;
+  /** Chasing the crane to a new bay. */
+  following: boolean;
   cargoId: string | null;
   timer: number;
 }
@@ -469,7 +473,7 @@ export class ArcadeGame {
     const offset = (this.rng.next() - 0.5) * 2 * 3;
     const index = ++this.truckSeq;
     const z = parked ? this.gantry + offset : this.gantry + offset - this.cfg.trucks.spawnBack - (this.rng.next() * this.cfg.trucks.stagger);
-    this.trucks.push({ id: `AT-${index}`, index, lane, x: lanes[lane], z, speed: parked ? 0 : this.cfg.trucks.arriveSpeed, state: parked ? 'WAITING' : 'ARRIVING', offset, cargoId: null, timer: 0 });
+    this.trucks.push({ id: `AT-${index}`, index, lane, x: lanes[lane], z, speed: parked ? 0 : this.cfg.trucks.arriveSpeed, state: parked ? 'WAITING' : 'ARRIVING', offset, parkZ: this.gantry + offset, following: false, cargoId: null, timer: 0 });
   }
 
   private stepTrucks(dt: number): void {
@@ -477,7 +481,14 @@ export class ArcadeGame {
     const brake = 14;
     for (const t of this.trucks) {
       if (t.state === 'ARRIVING' || t.state === 'WAITING') {
-        const target = clamp(this.gantry + t.offset, this.gantryRange[0] - 6, this.gantryRange[1] + 6);
+        // Stay put while the crane works nearby (a truck that dodged the box would be maddening);
+        // when the crane gantries off to another bay, hurry along to meet it.
+        if (Math.abs(this.gantry + t.offset - t.parkZ) > cfg.repark) t.following = true;
+        if (t.following) {
+          t.parkZ = this.gantry + t.offset;
+          if (Math.abs(this.gantryVelocity) < 0.1 && Math.abs(t.z - t.parkZ) < 0.3) t.following = false;
+        }
+        const target = clamp(t.parkZ, this.gantryRange[0] - 6, this.gantryRange[1] + 6);
         const d = target - t.z;
         const limit = t.state === 'ARRIVING' ? cfg.arriveSpeed : cfg.followSpeed;
         const want = Math.sign(d) * Math.min(limit, Math.sqrt(2 * brake * Math.abs(d)));

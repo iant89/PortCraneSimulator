@@ -64,6 +64,18 @@ describe('Arcade Rush', () => {
     expect(g.trucks.filter((t) => t.state === 'ARRIVING' || t.state === 'WAITING').length).toBe(2);
   });
 
+  it('parks trucks while the crane works nearby and sends them after it when it moves bays', () => {
+    const g = newGame();
+    const t = g.trucks[0];
+    const z0 = t.z;
+    run(g, 0.6, () => ({ ...NEUTRAL_INPUT, trolleyHorizontal: 1 }), () => false);
+    run(g, 0.5, () => NEUTRAL_INPUT, () => false);
+    expect(Math.abs(t.z - z0)).toBeLessThan(0.01);
+    run(g, 4, () => toward(g, g.trolley, z0 + 30, g.bodyBottom), () => false);
+    run(g, 4, () => NEUTRAL_INPUT, () => false);
+    expect(Math.abs(t.z - (g.gantry + t.offset))).toBeLessThan(0.5);
+  });
+
   it('never lets the spreader sink into the cargo, and blocks a box swung into a stack', () => {
     const g = newGame(5);
     run(g, 2, () => ({ ...NEUTRAL_INPUT, hoist: -1, trolleyHorizontal: 0 }), (e) => e.some((x) => x.type === 'GRAB'));

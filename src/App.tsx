@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SandboxApp } from './environments/physics-sandbox/SandboxApp';
 import { BerthApp } from './environments/ship-berth/BerthApp';
+import { ArcadeApp } from './environments/arcade/ArcadeApp';
 import { MenuBackground } from './ui/menu/MenuBackground';
 import { MainMenu } from './ui/menu/MainMenu';
 import { PauseMenu } from './ui/menu/PauseMenu';
@@ -12,7 +13,7 @@ import { CareerSystem, newCareer } from './gameplay/career/CareerSystem';
 import { SaveSystem, type ShiftRecord } from './gameplay/career/SaveSystem';
 import { factoryConfig } from './gameplay/career/CraneCatalogue';
 
-type Route = 'main' | 'sandbox' | 'berth' | 'workshop' | 'stats';
+type Route = 'main' | 'sandbox' | 'berth' | 'arcade' | 'workshop' | 'stats';
 type Overlay = null | 'pause' | 'settings';
 
 // Apply stored graphics and key bindings before any renderer or input system is created.
@@ -32,7 +33,7 @@ export function App() {
   // `?start=berth` / `?start=sandbox` skips the main menu (development and browser tests).
   const [route, setRoute] = useState<Route>(() => {
     const start = params.get('start');
-    return start === 'berth' || start === 'sandbox' || start === 'workshop' || start === 'stats' ? start : 'main';
+    return start === 'berth' || start === 'sandbox' || start === 'arcade' || start === 'workshop' || start === 'stats' ? start : 'main';
   });
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [tab, setTab] = useState<SettingsTab>('graphics');
@@ -79,7 +80,7 @@ export function App() {
     saveSettings(s);
   }, []);
 
-  const inGame = route === 'sandbox' || route === 'berth';
+  const inGame = route === 'sandbox' || route === 'berth' || route === 'arcade';
   const menuOpen = inGame && overlay !== null;
 
   useEffect(() => {
@@ -120,6 +121,7 @@ export function App() {
   return (
     <>
       {route === 'sandbox' && <SandboxApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} />}
+      {route === 'arcade' && <ArcadeApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} onExit={goMain} />}
       {route === 'berth' && (
         <BerthApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} onExit={goMain} career={berthCareer} saves={saves} resume={resume} />
       )}
@@ -171,6 +173,7 @@ export function App() {
                 ensureCareer();
                 setRoute('workshop');
               }}
+              onArcade={() => { setOverlay(null); setRoute('arcade'); }}
               onStats={() => setRoute('stats')}
               onSandbox={() => { setOverlay(null); setRoute('sandbox'); }}
               onSettings={() => openSettings('graphics', 'main')}

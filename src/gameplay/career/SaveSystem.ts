@@ -2,6 +2,7 @@ import { CRANE_MODELS, getCategory, STARTING_CRANE, UPGRADE_CATEGORIES, type Fit
 import { emptyStats, newCareer, type CareerState, type CareerStats, type OwnedCrane } from './CareerSystem';
 import type { CallProgress } from '../cargo/ShipOperations';
 import type { LedgerEntry, LedgerKind, LedgerTotals } from './ShiftLedger';
+import { isDifficultyId, type DifficultyId } from '../difficulty/Difficulty';
 import { VIOLATION_LABEL, type SafetyViolationKind } from '../safety/SafetySystem';
 
 /**
@@ -41,6 +42,8 @@ export interface ShiftRecord {
   craneId: string;
   startHour: number;
   weather: string;
+  /** Difficulty level (older saves have none: the default level). */
+  difficulty?: DifficultyId;
   /** Moves finished and net pay banked so far on this shift. */
   moves: number;
   net: number;
@@ -185,6 +188,7 @@ const sanitizeShift = (raw: unknown): ShiftRecord | null => {
     craneId: str(raw.craneId, STARTING_CRANE),
     startHour: num(raw.startHour, 8, 0, 24),
     weather: str(raw.weather, 'dynamic'),
+    ...(isDifficultyId(raw.difficulty) ? { difficulty: raw.difficulty } : {}),
     moves: Math.floor(num(raw.moves, 0, 0)),
     net: Math.round(num(raw.net, 0)),
     vessel: str(raw.vessel, ''),

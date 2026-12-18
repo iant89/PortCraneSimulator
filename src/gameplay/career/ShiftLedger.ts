@@ -109,6 +109,8 @@ export class ShiftLedger {
     readonly craneGeneration: number,
     private readonly clock: () => number = () => 0,
     readonly economy: EconomyConfig = ECONOMY,
+    /** Difficulty pay rate: scales what is earned (never what is charged). */
+    readonly payRate: { scale: number; label: string } = { scale: 1, label: '' },
   ) {}
 
   /** Carry on a resumed shift's pay slip (from a save): the totals and the entries so far. */
@@ -145,7 +147,7 @@ export class ShiftLedger {
   /** Price a record, book it and tell the listeners. */
   record(r: OperationsRecord): LedgerEntry[] {
     const priced = this.price(r);
-    const entries = (Array.isArray(priced) ? priced : [priced]).filter((x): x is LedgerEntry => x !== null);
+    const entries = (Array.isArray(priced) ? priced : [priced]).filter((x): x is LedgerEntry => x !== null).map((e) => this.atPayRate(e));
     for (const entry of entries) {
       this.entries.push(entry);
       if (entry.amount >= 0) this.totals.earned += entry.amount;
@@ -155,6 +157,15 @@ export class ShiftLedger {
     this.version++;
     for (const l of this.listeners) l(entries, r);
     return entries;
+  }
+
+  /** Earnings at the difficulty's pay rate, with a line on the slip saying so. */
+  private atPayRate(e: LedgerEntry): LedgerEntry {
+    const { scale, label } = this.payRate;
+    if (scale === 1 || e.amount <= 0) return e;
+    const amount = Math.round(e.amount * scale);
+    const pct = Math.round((scale - 1) * 100);
+    return { ...e, amount, detail: [...e.detail, `${label} difficulty ${pct > 0 ? '+' : ''}${pct}%: ${amount - e.amount >= 0 ? '+' : '−'}${cr(Math.abs(amount - e.amount))}`] };
   }
 
   private entry(kind: LedgerKind, label: string, detail: string[], amount: number, containerId: string | null = null): LedgerEntry {

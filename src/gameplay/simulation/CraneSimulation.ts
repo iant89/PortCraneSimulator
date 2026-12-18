@@ -12,6 +12,7 @@ import { AntiSwaySystem, type AntiSwayOutputs } from '../antisway/AntiSwaySystem
 import { WindSystem, type WindSettings, type WindState } from '../environment/WindSystem';
 import { EnvironmentSystem, type EnvironmentOptions } from '../environment/EnvironmentSystem';
 import { CommandFilter, NEUTRAL_INPUT, type CraneInput } from '../input/CraneInput';
+import { applyExpo, getDifficulty, REALISTIC, type DifficultyId, type DifficultyLevel } from '../difficulty/Difficulty';
 import type { ContainerInstance } from '../cargo/ContainerTypes';
 import { ContainerLifecycle, isHookable, type ContainerLifecycleState, type ContainerRecord } from '../cargo/ContainerLifecycle';
 import { ANYWHERE, CargoWorld, footprintOf, type PlacementVerdict, type WorldContainer } from './CargoWorld';
@@ -39,6 +40,8 @@ export interface CraneSimulationOptions {
   world?: CargoWorld;
   /** Overrides the crane's installed anti-sway level (anti-sway is independently upgradeable). */
   antiSwayLevel?: AntiSwayLevel;
+  /** Difficulty level (default: the unmodified, realistic simulation). */
+  difficulty?: DifficultyId | DifficultyLevel;
   wind?: Partial<WindSettings>;
   /** Shift clock, light and weather (default: clear midday, wind left to `wind`). */
   environment?: Partial<EnvironmentOptions>;
@@ -197,7 +200,13 @@ const COLLISION_REPORT_SPEED = 0.12;
  */
 export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
   readonly dt = FIXED_DELTA_TIME;
+  /** The crane as the simulation runs it: the fitted crane with the difficulty level applied. */
   config: CraneConfig;
+  /** The crane as fitted (catalogue + upgrades), before the difficulty level. */
+  private baseConfig: CraneConfig;
+  private difficultyLevel: DifficultyLevel = REALISTIC;
+  /** Anti-sway level asked for (installed, or the sandbox's override), before the difficulty floor. */
+  private requestedAntiSway: AntiSwayLevel;
   readonly world: CargoWorld;
   readonly trolley: LinearDrive;
   readonly gantry: LinearDrive;
@@ -228,7 +237,10 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
   state!: CraneSimulationState;
 
   constructor(options: CraneSimulationOptions) {
-    this.config = cloneCraneConfig(options.crane);
+    this.baseConfig = cloneCraneConfig(options.crane);
+    if (options.difficulty) this.difficultyLevel = typeof options.difficulty === 'string' ? getDifficulty(options.difficulty) : options.difficulty;
+    this.config = this.effectiveConfig();
+    this.requestedAntiSway = options.antiSwayLevel ?? this.baseConfig.antiSwayLevel;
     this.dragCoefficient = options.dragCoefficient ?? DEFAULT_DRAG_COEFFICIENT;
     this.groundFriction = options.groundFriction ?? 0.5;
     this.filter = new CommandFilter(options.inputSlewRate ?? 6);
@@ -240,7 +252,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     this.wind = new WindSystem();
     if (options.wind) this.wind.configure(options.wind);
     this.environment = new EnvironmentSystem(options.environment, this.config.structure.suspensionHeight, this.config.lighting);
-    this.antiSway = new AntiSwaySystem(options.antiSwayLevel ?? this.config.antiSwayLevel, this.dt);
+    this.antiSway = new AntiSwaySystem(this.antiSwayWithFloor(this.requestedAntiSway), this.dt);
 
     const placement = options.containerPlacement;
     if (options.container) {
@@ -318,18 +330,74 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
 
   /** Apply a new crane configuration without resetting motion (an upgrade changes the actual simulation). */
   setCraneConfig(config: CraneConfig, applyInstalledAntiSway = true): void {
-    this.config = cloneCraneConfig(config);
+    this.baseConfig = cloneCraneConfig(config);
+    this.applyConfig();
+    if (applyInstalledAntiSway) this.setAntiSwayLevel(this.baseConfig.antiSwayLevel);
+  }
+
+  /** Change the difficulty level live (applies to the next step). */
+  setDifficulty(difficulty: DifficultyId | DifficultyLevel): void {
+    this.difficultyLevel = typeof difficulty === 'string' ? getDifficulty(difficulty) : difficulty;
+    this.applyConfig();
+    this.antiSway.setLevel(this.antiSwayWithFloor(this.requestedAntiSway));
+  }
+
+  get difficulty(): DifficultyLevel {
+    return this.difficultyLevel;
+  }
+
+  /** The fitted crane with the difficulty level's twistlock tolerance applied. */
+  private effectiveConfig(): CraneConfig {
+    const c = cloneCraneConfig(this.baseConfig);
+    c.spreader.alignmentTolerance *= this.difficultyLevel.alignmentToleranceScale;
+    c.antiSwayLevel = this.antiSwayWithFloor(c.antiSwayLevel);
+    return c;
+  }
+
+  private antiSwayWithFloor(level: AntiSwayLevel): AntiSwayLevel {
+    return Math.max(level, Math.min(4, this.difficultyLevel.minAntiSway)) as AntiSwayLevel;
+  }
+
+  private applyConfig(): void {
+    this.config = this.effectiveConfig();
     this.trolley.config = this.config.trolley;
     this.gantry.config = this.config.gantry;
     this.hoist.config = this.config.hoist;
     this.load.cable = this.cableProperties();
     this.spreader.config = this.config.spreader;
     this.load.properties = this.bodyProperties();
-    if (applyInstalledAntiSway) this.antiSway.setLevel(this.config.antiSwayLevel);
   }
 
   setAntiSwayLevel(level: AntiSwayLevel): void {
-    this.antiSway.setLevel(level);
+    this.requestedAntiSway = level;
+    this.antiSway.setLevel(this.antiSwayWithFloor(level));
+  }
+
+  /**
+   * Wind velocity the hoisted load feels at a height: the real wind field
+   * with the difficulty level's scaling (gusts scaled about the mean, then
+   * the whole by √windForceScale since drag goes with v²). Hard: unchanged.
+   */
+  private windOnLoad(height: number): Vec3 {
+    const v = this.wind.velocityAt(height);
+    const d = this.difficultyLevel;
+    if (d.windForceScale === 1 && d.gustScale === 1) return v;
+    const speed = this.wind.state.speed;
+    const mean = this.wind.settings.meanSpeed;
+    const gusted = speed > 1e-9 ? Math.max(0, mean + (speed - mean) * d.gustScale) / speed : 1;
+    const k = gusted * Math.sqrt(Math.max(0, d.windForceScale));
+    return vec3(v.x * k, v.y * k, v.z * k);
+  }
+
+  /** Difficulty assist: extra damping of the load's horizontal swing relative to the trolley. */
+  private dampSwing(dt: number): void {
+    const c = this.difficultyLevel.swingDamping;
+    const s = this.load.state;
+    if (c <= 0 || s.contact === 'GROUNDED') return;
+    const k = Math.exp(-c * dt);
+    const vx = this.trolley.state.velocity;
+    const vz = this.gantry.state.velocity;
+    this.load.state = { ...s, velocity: vec3(vx + (s.velocity.x - vx) * k, s.velocity.y, vz + (s.velocity.z - vz) * k) };
   }
 
   /** Sandbox: swap the focused container's type, mass or ID in place. */
@@ -434,7 +502,12 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     const time = prev.time + dt;
 
     // 1. Sample input at the physics rate.
-    const input = this.filter.apply(this.inputProvider(time), dt);
+    const filtered = this.filter.apply(this.inputProvider(time), dt);
+    const expo = this.difficultyLevel.inputExpo;
+    const input =
+      expo > 0
+        ? { ...filtered, trolleyHorizontal: applyExpo(filtered.trolleyHorizontal, expo), trolleyVertical: applyExpo(filtered.trolleyVertical, expo), hoist: applyExpo(filtered.hoist, expo) }
+        : filtered;
     const eStop = input.emergencyStop;
 
     // 2. Environment: shift clock, light and weather (which sets the wind field), then gusts.
@@ -445,7 +518,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     // 3. Anti-sway controller: turns operator commands into drive speed
     //    references using the swing state at the start of this step.
     const L = prev.cable.pendulumLength;
-    const windAtLoad = this.wind.velocityAt(prev.load.position.y);
+    const windAtLoad = this.windOnLoad(prev.load.position.y);
     const windEstimate = boxDrag(windAtLoad, IDENTITY, this.load.properties.dimensions, this.dragCoefficient).force;
     const gantrySupported = this.config.gantry.supported;
     const antiSway = this.antiSway.step({
@@ -504,10 +577,11 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
       },
       effectiveLength: this.hoist.state.cableLength + this.attachmentOffset(),
       lengthRate: this.hoist.state.cableVelocity,
-      wind: this.wind.velocityAt(prev.load.position.y),
+      wind: windAtLoad,
       ground: { height: support.height, frictionCoefficient: this.groundFriction },
       guide: this.landingGuide(prev),
     });
+    this.dampSwing(dt);
     this.resolveSideContact();
 
     // 7. Spreader telescope, landing pins, alignment, twistlocks, container connection.
@@ -591,12 +665,12 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
       const c = this.world.get(this.attachedId)!;
       const s = this.load.state;
       const seat = this.world.rules.seatingTarget?.(c, { position: s.position, yaw: s.yaw });
-      return seat ? { x: seat.x, z: seat.z, yaw: seat.yaw, maxSpeed: 0.1 } : undefined;
+      return seat ? { x: seat.x, z: seat.z, yaw: seat.yaw, maxSpeed: 0.1 * this.difficultyLevel.guideSpeedScale } : undefined;
     }
     const a = prev.spreader.alignment;
     const target = this.world.get(prev.container.id);
     if (!a || !target || target.attached || !a.inCapture || a.cornerError < 1e-4) return undefined;
-    return { x: target.position.x, z: target.position.z, yaw: this.load.state.yaw - a.yawError, maxSpeed: this.config.spreader.alignmentAssist ? 0.25 : 0.1 };
+    return { x: target.position.x, z: target.position.z, yaw: this.load.state.yaw - a.yawError, maxSpeed: (this.config.spreader.alignmentAssist ? 0.25 : 0.1) * this.difficultyLevel.guideSpeedScale };
   }
 
   /** Landing pins: the spreader is sitting on a container roof, or the locked-on container is landed. */

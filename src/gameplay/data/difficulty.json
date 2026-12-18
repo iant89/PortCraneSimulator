@@ -1,0 +1,58 @@
+{
+  "$comment": "Difficulty levels. The same physics runs at every level: a level only scales how hard the wind pushes the hoisted load, adds swing damping and an anti-sway floor, softens small stick deflections, widens or narrows the twistlock cones' tolerance and scales pay. Hard is the unmodified realistic simulation. The wind itself (speed, gusts, gauges, alarms) is the same at every level.",
+  "default": "medium",
+  "levels": [
+    {
+      "id": "easy",
+      "label": "Easy",
+      "summary": "Forgiving crane: wind barely moves the spreader, swing dies away quickly, wide twistlock tolerance.",
+      "windForceScale": 0.25,
+      "gustScale": 0.6,
+      "swingDamping": 0.35,
+      "minAntiSway": 3,
+      "inputExpo": 0.45,
+      "alignmentToleranceScale": 2.5,
+      "guideSpeedScale": 2,
+      "payScale": 0.75
+    },
+    {
+      "id": "medium",
+      "label": "Medium",
+      "summary": "Helping hand: wind is softened, some extra swing damping and basic anti-sway on every crane.",
+      "windForceScale": 0.6,
+      "gustScale": 0.85,
+      "swingDamping": 0.1,
+      "minAntiSway": 1,
+      "inputExpo": 0.25,
+      "alignmentToleranceScale": 1.5,
+      "guideSpeedScale": 1.4,
+      "payScale": 1
+    },
+    {
+      "id": "hard",
+      "label": "Hard",
+      "summary": "Realistic: the crane as built, full wind on the load, no assistance beyond what is fitted.",
+      "windForceScale": 1,
+      "gustScale": 1,
+      "swingDamping": 0,
+      "minAntiSway": 0,
+      "inputExpo": 0,
+      "alignmentToleranceScale": 1,
+      "guideSpeedScale": 1,
+      "payScale": 1.2
+    },
+    {
+      "id": "professional",
+      "label": "Professional",
+      "summary": "Port standard: stronger, gustier wind on the load and tight twistlock cones. Best pay.",
+      "windForceScale": 1.3,
+      "gustScale": 1.35,
+      "swingDamping": 0,
+      "minAntiSway": 0,
+      "inputExpo": 0,
+      "alignmentToleranceScale": 0.75,
+      "guideSpeedScale": 0.75,
+      "payScale": 1.45
+    }
+  ]
+}

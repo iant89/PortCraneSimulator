@@ -2,6 +2,7 @@ import type { ShipOperations } from '../cargo/ShipOperations';
 import type { CareerSystem } from './CareerSystem';
 import type { SaveSystem, ShiftRecord } from './SaveSystem';
 import { ShiftLedger, type LedgerEntry } from './ShiftLedger';
+import { DEFAULT_DIFFICULTY, getDifficulty, type DifficultyId } from '../difficulty/Difficulty';
 
 export interface ShiftSetup {
   scenarioId: string;
@@ -9,6 +10,8 @@ export interface ShiftSetup {
   craneId: string;
   startHour: number;
   weather: string;
+  /** Difficulty level the shift is worked at (scales pay). Absent: the default level. */
+  difficulty?: DifficultyId;
   /** Heaviest gross mass the call's cargo was generated for. */
   maxGrossMass?: number;
 }
@@ -37,7 +40,8 @@ export class CareerSession {
     resumed: ShiftRecord | null = null,
   ) {
     const generation = career.craneConfig(setup.craneId).generation;
-    this.ledger = new ShiftLedger(generation, () => ops.time).bind(ops);
+    const level = getDifficulty(setup.difficulty ?? DEFAULT_DIFFICULTY);
+    this.ledger = new ShiftLedger(generation, () => ops.time, undefined, { scale: level.payScale, label: level.label }).bind(ops);
     this.lastOpsTime = ops.time;
     if (resumed && ops.resumed) {
       // Same shift, picked up again: no new shift on the record, the pay slip carries on.

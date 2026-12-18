@@ -14,6 +14,7 @@ import { CareerSession, type ShiftSetup } from '../../gameplay/career/CareerSess
 import type { CareerSystem } from '../../gameplay/career/CareerSystem';
 import { isResumable, type SaveSystem, type ShiftRecord } from '../../gameplay/career/SaveSystem';
 import type { LedgerEntry, LedgerTotals } from '../../gameplay/career/ShiftLedger';
+import { DEFAULT_DIFFICULTY } from '../../gameplay/difficulty/Difficulty';
 
 /** A shift worked for the career (pay is banked and saved); absent for practice. */
 export interface CareerShift {
@@ -96,6 +97,7 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     const start = ops.currentJob();
     const startZ = start.containerId ? (ops.world.get(start.containerId)?.position.z ?? 0) : 0;
     const sim = new CraneSimulation({ crane, world: ops.world, initialTrolleyPosition: 4, initialGantryPosition: startZ, initialCableLength: 26,
+      difficulty: conditions.difficulty ?? DEFAULT_DIFFICULTY,
       environment: {
         startHour: conditions.startHour,
         weather: conditions.weather,

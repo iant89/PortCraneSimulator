@@ -5,6 +5,7 @@ import { PHYSICS_FREQUENCY } from '../../engine/simulation/constants';
 import { interpolateCraneRenderState, type CraneRenderState, type CraneSimulation, type CraneSimulationState } from '../../gameplay/simulation/CraneSimulation';
 import type { AntiSwayLevel, CraneConfig } from '../../gameplay/crane/CraneConfig';
 import type { WindSettings } from '../../gameplay/environment/WindSystem';
+import { NEUTRAL_INPUT } from '../../gameplay/input/CraneInput';
 import { GamepadSource, InputSystem, KeyboardSource, VirtualJoystickSource } from '../../gameplay/input/InputSystem';
 import type { CameraMode, CraneScene } from './CraneScene';
 import type { WebGPURenderer } from 'three/webgpu';
@@ -121,6 +122,8 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   private nextVariableInterval = 16;
   private stallUntil = 0;
   private disposed = false;
+  /** A camera cut scene in progress: its camera replaces the normal view and input is blocked. */
+  protected cut: { camera: THREE.PerspectiveCamera } | null = null;
   private hiddenPause = false;
   private userPaused = false;
   private readonly listeners = new Set<(t: TelemetrySnapshot) => void>();
@@ -199,7 +202,11 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       if (b === 'estop') this.toggleEmergencyStop();
     };
     this.input.addSource(pad);
-    this.sim.setInputProvider(() => this.input.sample());
+    this.sim.setInputProvider(() => {
+      const s = this.input.sample();
+      // A camera cut scene is playing: the controls are locked.
+      return this.cut ? { ...NEUTRAL_INPUT, emergencyStop: s.emergencyStop } : s;
+    });
     this.scene.attachEnvironment(this.sim.environment);
     this.cleanup.push(
       liveControls.subscribe((c) => (this.joysticks.deadZone = c.touchDeadZone)),
@@ -349,7 +356,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.updateLamps();
     this.scene.update(this.renderState, state.input, state.wind.velocityAtLoad, { lamps: this.operator.lamps }, deltaMs / 1000);
     this.handleEnvironmentEvents(this.sim.environment.drainEvents());
-    const camera = this.scene.cameras[this.cameraMode];
+    const camera = this.cut?.camera ?? this.scene.cameras[this.cameraMode];
     this.scene.updateEnvironment(camera, state.wind.velocityAtLoad, deltaMs / 1000);
     const env = this.sim.environment.state;
     const silent = this.userPaused || this.hiddenPause;
@@ -377,7 +384,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.renderer.toneMappingExposure = 1 + 0.3 * darkness;
     if (output.graphics.reflections) this.scene.envView?.updateReflections(this.renderer, deltaMs / 1000);
     else this.scene.envView?.clearReflections();
-    output.render(this.scene.cameras[this.cameraMode]);
+    output.render(camera);
     output.presented(now, deltaMs);
     const cpu = performance.now() - cpuStart;
     this.cpuEma += (cpu - this.cpuEma) * 0.05;

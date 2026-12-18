@@ -70,6 +70,22 @@ describe('truck driving (spec §13.3)', () => {
     expect((deck.min.z + deck.max.z) / 2).toBeCloseTo(p.z, 1);
   });
 
+  it('honks three times, standing still, before pulling out', () => {
+    const world = new CargoWorld(0);
+    const ts = new TruckSystem(world, truckConfig());
+    const t = ts.dispatch('DISCHARGE', 0, null, 2);
+    for (let i = 0; i < 120 * 120 && t.state === 'INBOUND'; i++) ts.step(DT);
+    ts.sendAway(t);
+    const s0 = t.s;
+    for (let i = 0; i < 120 * 1.2; i++) ts.step(DT);
+    expect(t.honkCount).toBeGreaterThanOrEqual(1);
+    expect(t.honkCount).toBeLessThan(3);
+    expect(t.s).toBe(s0);
+    for (let i = 0; i < 120 * 4; i++) ts.step(DT);
+    expect(t.honkCount).toBe(3);
+    expect(t.s).toBeGreaterThan(s0);
+  });
+
   it('leaves along the lane, turns out to the road and is removed from the berth', () => {
     const world = new CargoWorld(0);
     const ts = new TruckSystem(world, truckConfig());

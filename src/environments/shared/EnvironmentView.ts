@@ -112,6 +112,10 @@ export interface EnvironmentViewOptions {
   groundY: number;
   /** Fog far distance in perfectly clear air, m. */
   clearFogFar: number;
+  /** Where the boom floodlight housings bolt on: girder underside height and girder z. */
+  boomLampMount?: { underside: number; z: number };
+  /** Decorative dock masts beyond the modelled ones (x, z): same look, glow at night, no light cast. */
+  scenicMasts?: Array<[number, number]>;
 }
 
 interface RealSpot {
@@ -237,7 +241,8 @@ export class EnvironmentView {
     this.lampHeads = new THREE.MeshStandardMaterial({ color: 0x9a9a92, emissive: FLOOD_COLOR, emissiveIntensity: 0, roughness: 0.5 });
     this.craneLamps = new THREE.MeshStandardMaterial({ color: 0x444444, emissive: FLOOD_COLOR, emissiveIntensity: 0, roughness: 0.5 });
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x8d9296, roughness: 0.6, metalness: 0.5 });
-    const n = this.dockFixtures.length;
+    const scenic = o.scenicMasts ?? [];
+    const n = this.dockFixtures.length + scenic.length;
     const h0 = this.dockFixtures[0]?.position.y ?? 32;
     const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.45, h0, 8).translate(0, h0 / 2, 0), poleMat, n);
     const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.5, 4).translate(0, h0 + 0.2, 0), this.lampHeads, n);
@@ -245,6 +250,13 @@ export class EnvironmentView {
     const m4 = new THREE.Matrix4();
     this.dockFixtures.forEach((f, i) => {
       m4.makeTranslation(f.position.x, o.groundY, f.position.z);
+      poles.setMatrixAt(i, m4);
+      heads.setMatrixAt(i, m4);
+      crown.setMatrixAt(i, m4);
+    });
+    scenic.forEach(([x, z], k) => {
+      const i = this.dockFixtures.length + k;
+      m4.makeTranslation(x, o.groundY, z);
       poles.setMatrixAt(i, m4);
       heads.setMatrixAt(i, m4);
       crown.setMatrixAt(i, m4);
@@ -264,6 +276,12 @@ export class EnvironmentView {
       m4.makeScale(r, 1, r).setPosition(f.position.x + 8, o.groundY + 0.06, f.position.z);
       this.pools.setMatrixAt(i, m4);
     });
+    // Scenic masts get the same night look (pools and beams); they add no light to the model.
+    scenic.forEach(([x, z], k) => {
+      const r = h0 * 2.4;
+      m4.makeScale(r, 1, r).setPosition(x + 8, o.groundY + 0.06, z);
+      this.pools.setMatrixAt(this.dockFixtures.length + k, m4);
+    });
     this.pools.renderOrder = 2;
     this.pools.visible = false;
     scene.add(this.pools);
@@ -282,6 +300,10 @@ export class EnvironmentView {
         m4.makeTranslation(f.position.x, o.groundY + f.position.y, f.position.z);
         beams.setMatrixAt(i, m4);
       });
+      scenic.forEach(([x, z], k) => {
+        m4.makeTranslation(x, o.groundY + h0, z);
+        beams.setMatrixAt(this.dockFixtures.length + k, m4);
+      });
       beams.visible = false;
       beams.renderOrder = 3;
       scene.add(beams);
@@ -289,11 +311,22 @@ export class EnvironmentView {
     }
 
     // Crane-mounted lamp heads under the boom.
+    // Housings hang from the girder bottom flange on short brackets (the light model keeps its own point).
     const lampGeo = new THREE.BoxGeometry(1.4, 0.45, 0.9);
+    const bracketGeo = new THREE.BoxGeometry(0.2, 0.5, 0.2);
+    const mount = o.boomLampMount;
     for (const f of fixtures.filter((x) => x.group === 'CRANE')) {
       const lamp = new THREE.Mesh(lampGeo, this.craneLamps);
-      lamp.position.set(f.position.x, f.position.y - 1.5, f.position.z);
+      const y = mount ? mount.underside - 0.72 : f.position.y - 1.5;
+      const z = mount ? Math.sign(f.position.z) * mount.z : f.position.z;
+      lamp.position.set(f.position.x, y, z);
+      lamp.rotation.x = Math.sign(f.position.z) * 0.25;
       o.crane.add(lamp);
+      if (mount) {
+        const bracket = new THREE.Mesh(bracketGeo, poleMat);
+        bracket.position.set(f.position.x, mount.underside - 0.25, z);
+        o.crane.add(bracket);
+      }
     }
 
     const spot = (beam: boolean): RealSpot => {

@@ -987,7 +987,7 @@ export class ShipOperations implements CargoWorldRules {
       const held = v.attachedId ? this.world.get(v.attachedId) : undefined;
       const target = v.targetId ? this.world.get(v.targetId) : undefined;
       if (held && v.airborne && this.crewUnderLoad().length) s = 'STOP';
-      else if (!held && target && (v.spreaderLanded || v.loadClearance < 4) && (['SECURED', 'UNLASHING'].includes(target.lifecycle.state) || (this.manifest.get(target.instance.containerId)?.slot && this.crewInLiftZone(target).length))) {
+      else if (!held && target && (v.spreaderLanded || v.loadClearance < 4) && ((['SECURED', 'UNLASHING'].includes(target.lifecycle.state) && target.instance.containerId === job.containerId) || (this.manifest.get(target.instance.containerId)?.slot && ['SECURED', 'UNLASHING', 'CLEARED', 'HOOKING'].includes(target.lifecycle.state) && this.crewInLiftZone(target).length))) {
         s = 'AREA_NOT_CLEAR';
       } else if (held && !v.airborne && (held.lifecycle.state === 'PLACED' || this.time - this.landedAt < LANDED_SIGNAL_TIME)) s = 'CONTAINER_LANDED';
       else if (held && held.lifecycle.state === 'HOOKED') s = 'RAISE';

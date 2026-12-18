@@ -13,6 +13,7 @@ import {
   type Pose,
   type SeatingTarget,
   type WorldContainer,
+  type ApproachTarget,
 } from '../simulation/CargoWorld';
 import { ContainerLifecycle, HARD_LANDING_SPEED } from './ContainerLifecycle';
 import { lengthUnits, type ContainerSize } from './ContainerTypes';
@@ -1288,6 +1289,50 @@ export class ShipOperations implements CargoWorldRules {
     if (cell) this.measureLanding(c, Math.hypot(cell.dx, cell.dz));
     if (!cell || Math.hypot(cell.dx, cell.dz) > SEAT_CAPTURE || Math.abs(wrapHalfTurn(pose.yaw)) > 0.08) return null;
     return { x: this.geometry.rowX(cell.rowIndex), z: this.geometry.slotZ(cell.bayIndex, cell.half), yaw: Math.round(pose.yaw / Math.PI) * Math.PI };
+  }
+
+  /**
+   * Set-down target for the alignment sensor while a container is hoisted:
+   * its assigned stowage position when loading, otherwise the nearest truck
+   * waiting for discharge cargo. Read-only and valid at any height.
+   */
+  approachTarget(c: WorldContainer, pose: Pose): ApproachTarget | null {
+    const e = this.entryOf(c);
+    const dims = c.instance.type.dimensions;
+    const assigned = e?.assignedSlot && !e.slot ? e.assignedSlot : null;
+    if (assigned) {
+      return {
+        label: formatSlot(this.plan.vessel, assigned),
+        x: this.geometry.rowX(assigned.rowIndex),
+        z: this.geometry.slotZ(assigned.bayIndex, assigned.half),
+        yaw: Math.round(pose.yaw / Math.PI) * Math.PI,
+        length: dims.length,
+        width: dims.width,
+        tolerance: SLOT_TOLERANCE,
+        yawTolerance: SLOT_YAW_TOLERANCE,
+        capture: SEAT_CAPTURE,
+      };
+    }
+    let best: { t: Truck; d: number } | null = null;
+    for (const t of this.trucks.active()) {
+      if (!this.trucks.accepting(t)) continue;
+      const p = this.trucks.trailerPose(t);
+      const d = Math.hypot(p.x - pose.position.x, p.z - pose.position.z);
+      if (!best || d < best.d) best = { t, d };
+    }
+    if (!best) return null;
+    const p = this.trucks.trailerPose(best.t);
+    return {
+      label: `TRUCK ${best.t.plate} · LANE ${best.t.lane}`,
+      x: p.x,
+      z: p.z,
+      yaw: p.yaw,
+      length: dims.length,
+      width: dims.width,
+      tolerance: CHASSIS_TOLERANCE,
+      yawTolerance: CHASSIS_YAW_TOLERANCE,
+      capture: SEAT_CAPTURE,
+    };
   }
 
   /** First touchdown after a landing: how far off the target centre the operator set it down. */

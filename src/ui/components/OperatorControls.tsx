@@ -7,6 +7,7 @@ import type { CraneRuntime, TelemetrySnapshot } from '../../environments/shared/
 import type { CameraMode } from '../../environments/shared/CraneScene';
 import { VirtualJoystick } from './VirtualJoystick';
 import { SpreaderIndicator } from './OperatorHud';
+import { AlignmentDisplay } from './AlignmentDisplay';
 import { DEFAULT_KEY_BINDINGS, keyLabel, type KeyAction } from '../../gameplay/input/InputSystem';
 
 export interface OperatorControlsProps {
@@ -77,6 +78,7 @@ function Captions({ captions }: { captions: TelemetrySnapshot['operator']['capti
  */
 export function OperatorControls({ runtime, telemetry, camera, extraHint, alarms = [] }: OperatorControlsProps) {
   const [showRadio, setShowRadio] = useState(() => window.innerWidth > 900);
+  const [showSensor, setShowSensor] = useState(true);
   const controls = useLive(liveControls);
   const a11y = useLive(liveAccessibility);
   const stick = Math.round(150 * controls.stickSize);
@@ -123,11 +125,27 @@ export function OperatorControls({ runtime, telemetry, camera, extraHint, alarms
           <button className={`switch ${showRadio ? 'on' : ''}`} onClick={() => setShowRadio(!showRadio)} aria-pressed={showRadio}>
             RADIO
           </button>
+          <button className={`switch sensor-switch ${showSensor ? 'on' : ''}`} onClick={() => setShowSensor(!showSensor)} aria-pressed={showSensor}>
+            SENSOR
+          </button>
+          <button className={`switch ${op.lasers ? 'on' : ''}`} onClick={() => runtime?.toggleLasers()} aria-pressed={op.lasers}>
+            LASER
+          </button>
           {camera === 'cab' && (
             <button className="switch" onClick={() => runtime?.resetView()}>
               VIEW
             </button>
           )}
+        </div>
+      )}
+
+      {telemetry && op && showSensor && <AlignmentDisplay r={telemetry.alignment} lasers={op.lasers} />}
+
+      {(camera === 'floor' || camera === 'spreader') && (
+        <div className={`view-reticle ${camera}`} aria-hidden="true">
+          <span className="tag">{camera === 'floor' ? 'FLOOR WINDOW · LOOKING DOWN' : 'SPREADER CAM · 2 BOXES UP'}</span>
+          <i className="h" />
+          <i className="v" />
         </div>
       )}
 
@@ -197,6 +215,7 @@ export function OperatorControls({ runtime, telemetry, camera, extraHint, alarms
               [['spreaderUnlock'], 'unlock'],
               [['emergencyStop'], 'e-stop'],
               [['horn'], 'horn'],
+              [['lasers'], 'lasers'],
             ] as Array<[KeyAction[], string]>
           )
             .map(([actions, label]) => `${actions.map((a) => keyLabel(keyBindings[a][0] ?? '?')).join('/')} ${label}`)

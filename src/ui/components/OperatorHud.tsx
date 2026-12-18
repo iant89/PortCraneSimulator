@@ -107,9 +107,6 @@ export function SpreaderIndicator({ state }: { state: CraneSimulationState }) {
                 : state.container.record.state === 'RELEASED'
                   ? { text: 'Released', tone: 'ok' }
                   : { text: 'Spreader empty', tone: 'dim' };
-  const k = 22 / 0.3;
-  const dotX = a ? Math.max(-26, Math.min(26, a.offsetZ * k)) : 0;
-  const dotY = a ? Math.max(-26, Math.min(26, -a.offsetX * k)) : 0;
   return (
     <div className="spreader-indicator">
       {/* Shape glyphs and labels appear with the colour-blind-safe setting; screen readers get the states. */}
@@ -120,14 +117,6 @@ export function SpreaderIndicator({ state }: { state: CraneSimulationState }) {
         <i className={`lamp red ${sp.twistlockState === 'UNLOCKED' ? 'on' : ''}`} title="Unlocked" data-shape="■" data-label="UNLOCKED" role="img" aria-label={`Unlocked: ${sp.twistlockState === 'UNLOCKED' ? 'on' : 'off'}`} />
       </div>
       <div className={`msg ${message.tone}`}>{message.text}</div>
-      {near && a && !state.container.attached && (
-        <svg className="target" viewBox="-32 -32 64 64" width="64" height="64" aria-label="Alignment">
-          <circle r="22" className="ring" />
-          <line x1="-30" x2="30" y1="0" y2="0" className="ring" />
-          <line y1="-30" y2="30" x1="0" x2="0" className="ring" />
-          <circle cx={dotX} cy={dotY} r="5" className={a.withinTolerance ? 'dot ok' : a.inCapture ? 'dot warn' : 'dot bad'} />
-        </svg>
-      )}
     </div>
   );
 }

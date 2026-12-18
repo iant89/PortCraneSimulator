@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { CraneSimulationState } from '../../gameplay/simulation/CraneSimulation';
 import { REFUSAL_TEXT } from '../../gameplay/spreader/SpreaderSystem';
+import type { AlignmentReadout } from '../../gameplay/spreader/AlignmentSensor';
 
 /** Everything the cab instruments show (spec §4.3). All values come from simulation state. */
 export interface InstrumentData {
@@ -17,6 +18,8 @@ export interface InstrumentData {
   containersHandled: number;
   /** Time of day and weather from the environment, e.g. "19:42 RAIN". */
   conditions?: string;
+  /** Alignment sensor readout (drawn as a modern scope on CMS screens). */
+  alignment?: AlignmentReadout;
 }
 
 const W = 512;
@@ -199,10 +202,12 @@ export class CabDisplays {
       g.fillRect(-12, -5, 24, 10);
       g.restore();
     }
+    if (this.level >= 2 && d.alignment) this.drawScope(g, d.alignment);
     // Alignment target: spreader offset over the corner castings, magnified.
-    const a = sp.alignment;
+    const a = this.level >= 2 && d.alignment ? null : sp.alignment;
     const tcx = ox + ow / 2;
     const tcy = oy + oh / 2;
+    if (!(this.level >= 2 && d.alignment)) {
     g.strokeStyle = DIM;
     g.lineWidth = 1;
     g.beginPath();
@@ -212,6 +217,7 @@ export class CabDisplays {
     g.moveTo(tcx, tcy - 40);
     g.lineTo(tcx, tcy + 40);
     g.stroke();
+    }
     if (a && a.overContainer) {
       const k = 30 / 0.3; // 0.3 m to the ring
       const px = Math.max(-45, Math.min(45, a.offsetX * k));
@@ -264,6 +270,71 @@ export class CabDisplays {
       g.fillStyle = RED;
       g.font = `bold 14px ${FONT}`;
       g.fillText(`HARD LANDING ${rec.damage.worstImpactSpeed.toFixed(2)} m/s`, 14, 290);
+    }
+  }
+
+  /**
+   * CMS alignment scope: target outline and the spreader / hoisted box
+   * against it, magnified, with the drive moves and the height to touchdown
+   * (same readout as the HUD sensor; the long axis runs up the screen here).
+   */
+  private drawScope(g: CanvasRenderingContext2D, r: AlignmentReadout) {
+    const cx = 95;
+    const cy = 150;
+    const tw = 64;
+    const th = 132;
+    const color = r.status === 'ALIGNED' ? GREEN : r.status === 'CAPTURE' ? AMBER : r.status === 'ADJUST' ? RED : DIM;
+    const mag = (m: number) => Math.sign(m) * 30 * Math.min(1, Math.sqrt(Math.abs(m) / 1.2));
+    g.save();
+    g.fillStyle = '#071216';
+    g.fillRect(22, 52, 146, 196);
+    g.strokeStyle = 'rgba(92,200,255,0.12)';
+    g.lineWidth = 1;
+    for (let x = 22; x <= 168; x += 14.6) {
+      g.beginPath();
+      g.moveTo(x, 52);
+      g.lineTo(x, 248);
+      g.stroke();
+    }
+    for (let y = 52; y <= 248; y += 19.6) {
+      g.beginPath();
+      g.moveTo(22, y);
+      g.lineTo(168, y);
+      g.stroke();
+    }
+    if (r.status !== 'NONE') {
+      g.setLineDash([6, 4]);
+      g.strokeStyle = BLUE;
+      g.strokeRect(cx - tw / 2, cy - th / 2, tw, th);
+      g.setLineDash([]);
+      // The cab view turned a quarter left: gantry (+z) up the panel, the sea to the left.
+      g.translate(cx + mag(r.moveTrolley), cy - mag(-r.moveGantry));
+      g.rotate(-Math.max(-0.2, Math.min(0.2, r.yawError * 4)));
+      g.strokeStyle = color;
+      g.lineWidth = 3;
+      g.strokeRect(-tw / 2, -th / 2, tw, th);
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(0, -th / 2 - 8);
+      g.lineTo(0, th / 2 + 8);
+      g.moveTo(-tw / 2 - 8, 0);
+      g.lineTo(tw / 2 + 8, 0);
+      g.stroke();
+    }
+    g.restore();
+    g.font = `bold 13px ${FONT}`;
+    g.fillStyle = color;
+    g.fillText(r.status === 'NONE' ? 'NO TARGET' : r.status === 'CAPTURE' ? 'IN GUIDES' : r.status, 26, 268);
+    g.fillStyle = GREEN;
+    g.fillText(`H ${r.height.toFixed(1)} m`, 112, 268);
+    if (r.status !== 'NONE') {
+      g.font = `12px ${FONT}`;
+      g.fillStyle = DIM;
+      const cm = (m: number) => {
+        const v = Math.round(m * 100);
+        return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}`;
+      };
+      g.fillText(`TRL ${cm(r.moveTrolley)}  GTY ${cm(r.moveGantry)} cm`, 26, 284);
     }
   }
 

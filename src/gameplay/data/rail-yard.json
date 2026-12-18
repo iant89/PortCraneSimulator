@@ -1,0 +1,86 @@
+{
+  "_comment": "Landside intermodal rail yard behind the berth, worked by cantilevered rail-mounted gantry cranes. Lengths in metres, speeds m/s, times s. +z runs along the quay; the yard sits at x < -190, clear of the container yard. yard.zMin..zMax is the worked area (stack bays and crane bands); railEnd is where the crane rails stop; leadEnd is where the lead tracks run out beyond the fog. Trains stop centred on z = 0.",
+  "seed": 20261218,
+  "yard": {
+    "zMin": -300,
+    "zMax": 300,
+    "railEnd": 330,
+    "leadEnd": 1250
+  },
+  "crane": {
+    "count": 3,
+    "seaRailX": -205,
+    "landRailX": -245,
+    "cantilever": 9,
+    "legSpacingZ": 17,
+    "girderUndersideY": 19.2,
+    "travelY": 15.6,
+    "minSeparation": 34,
+    "gantrySpeed": 3,
+    "gantryAccel": 0.35,
+    "trolleySpeed": 1.25,
+    "trolleyAccel": 0.5,
+    "hoistSpeedLoaded": 0.6,
+    "hoistSpeedEmpty": 1.2,
+    "hoistAccel": 0.5,
+    "creepSpeed": 0.15,
+    "creepHeight": 0.6,
+    "lockTime": 3,
+    "settleTime": 1.5
+  },
+  "tracks": {
+    "x": [
+      -210.5,
+      -215.5,
+      -220.5,
+      -225.5
+    ],
+    "gauge": 1.435,
+    "railTopY": 0.18
+  },
+  "stack": {
+    "rows": 4,
+    "rowX0": -230.6,
+    "rowPitch": 2.8,
+    "tiers": 4,
+    "bayPitch": 13.2,
+    "initialFill": 0.5
+  },
+  "trucks": {
+    "laneX": -199.5,
+    "driveX": -190.5,
+    "deckHeight": 1.45,
+    "speed": 9,
+    "accel": 1.2,
+    "spawnDistance": 240,
+    "pullInDistance": 26,
+    "share": 0.3
+  },
+  "train": {
+    "wagonsMin": 28,
+    "wagonsMax": 36,
+    "wagonLength": 14,
+    "deckHeight": 1.16,
+    "locoLength": 21,
+    "locos": 2,
+    "arrivalSpeed": 11,
+    "departSpeed": 14,
+    "brakeDecel": 0.28,
+    "accel": 0.18,
+    "fill": 0.85,
+    "gapMin": 90,
+    "gapMax": 420,
+    "initialTrains": 3
+  },
+  "containers": {
+    "lengths": [
+      12.192,
+      12.192,
+      12.192,
+      13.716
+    ],
+    "height": 2.591,
+    "highCubeHeight": 2.896,
+    "highCubeShare": 0.35
+  }
+}

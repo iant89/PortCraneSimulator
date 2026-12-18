@@ -18,6 +18,7 @@ export interface MainMenuProps {
   continueHint?: string;
   onUpgrades: () => void;
   onStats: () => void;
+  onArcade: () => void;
   onSandbox: () => void;
   onSettings: () => void;
   onControls: () => void;
@@ -25,12 +26,13 @@ export interface MainMenuProps {
   careerLine?: string | null;
 }
 
-export function MainMenu({ onStartShift, onContinue, continueHint, onUpgrades, onStats, onSandbox, onSettings, onControls, careerLine }: MainMenuProps) {
+export function MainMenu({ onStartShift, onContinue, continueHint, onUpgrades, onStats, onArcade, onSandbox, onSettings, onControls, careerLine }: MainMenuProps) {
   const list = useRef<HTMLDivElement>(null);
   useMenuNav(list);
   const entries: Entry[] = [
     { label: 'Start Shift', hint: careerLine ? 'Choose a port call, crane and conditions' : 'Begin your career on an old mechanical crane', onSelect: onStartShift, primary: !onContinue },
     { label: 'Continue Career', hint: onContinue ? continueHint : 'No saved career yet', disabled: !onContinue, onSelect: onContinue ?? undefined, primary: !!onContinue },
+    { label: 'Arcade Rush', hint: 'Fast crane, auto grab and drop, chase the multiplier', badge: 'NEW', onSelect: onArcade },
     { label: 'Crane Upgrades', hint: 'Motors, brakes, ropes, spreader, anti-sway, new cranes', onSelect: onUpgrades },
     { label: 'Career Statistics', hint: 'Containers, earnings, safety, saves', onSelect: onStats },
     { label: 'Settings', hint: 'Graphics quality, audio', onSelect: onSettings },

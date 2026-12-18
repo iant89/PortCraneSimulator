@@ -47,6 +47,8 @@ export class BerthScene extends CraneScene {
   private readonly navLights: THREE.MeshStandardMaterial[] = [];
   /** Quay, ship structure and scenery that never move (merged into few draws once built). */
   private readonly statics = new THREE.Group();
+  /** Neighbouring working cranes (visual only). */
+  private readonly sceneryAnimators: Array<(t: number) => void> = [];
 
 
   constructor(
@@ -68,6 +70,9 @@ export class BerthScene extends CraneScene {
     this.batchStatic(this.statics);
     // Neighbouring cranes and ships are static scenery groups too.
     for (const child of this.statics.children) if (child instanceof THREE.Group && !this.hatchPanels.some((p) => p.includes(child))) this.batchStatic(child);
+    this.statics.traverse((o) => {
+      if (o.userData.animate) this.sceneryAnimators.push(o.userData.animate);
+    });
     this.buildContainerInstances();
     this.gear = new LashingGear(ops.lashing, ops.hatches);
     this.scene.add(this.gear.group);
@@ -168,12 +173,12 @@ export class BerthScene extends CraneScene {
     // Neighbouring berths: a ship being worked to the north, idle cranes and another ship to the south.
     this.statics.add(
       buildNeighbourShip({ portX: QUAY_EDGE_X + 1.5, beam: 32, bowZ: -470, length: 215, waterY: WATER_Y, hull: 0x2a3a2c, seed: 3 }),
-      buildNeighbourCrane(-300, false),
-      buildNeighbourCrane(-385, false),
+      buildNeighbourCrane(-300, false, undefined, undefined, true, 0),
+      buildNeighbourCrane(-385, false, undefined, undefined, true, 0.45),
       buildNeighbourCrane(240, true),
       buildNeighbourCrane(310, true, 0x3c6e9e, 0xe4e2da),
       buildNeighbourShip({ portX: QUAY_EDGE_X + 1.5, beam: 28, bowZ: 420, length: 180, waterY: WATER_Y, hull: 0x6b1f1f, seed: 11 }),
-      buildNeighbourCrane(500, false, 0x3c6e9e, 0xe4e2da),
+      buildNeighbourCrane(500, false, 0x3c6e9e, 0xe4e2da, true, 0.7),
       buildYard(-SCENERY_REACH, SCENERY_REACH, [-100, 100]),
     );
     // Container yard beyond the backreach (scenery).
@@ -656,6 +661,7 @@ export class BerthScene extends CraneScene {
     });
 
     this.updateTrucks(dt);
+    for (const animate of this.sceneryAnimators) animate(this.time);
 
     // Lashing gear and the crew.
     this.gear.update();

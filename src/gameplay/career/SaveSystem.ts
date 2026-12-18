@@ -1,5 +1,8 @@
 import { CRANE_MODELS, getCategory, STARTING_CRANE, UPGRADE_CATEGORIES, type FittedUpgrades } from './CraneCatalogue';
 import { emptyStats, newCareer, type CareerState, type CareerStats, type OwnedCrane } from './CareerSystem';
+import type { CallProgress } from '../cargo/ShipOperations';
+import type { LedgerEntry, LedgerKind, LedgerTotals } from './ShiftLedger';
+import { VIOLATION_LABEL, type SafetyViolationKind } from '../safety/SafetySystem';
 
 /**
  * Persistent local saves (spec §2, §25, §27 SaveSystem): the career, the
@@ -44,7 +47,16 @@ export interface ShiftRecord {
   vessel: string;
   complete: boolean;
   savedAt: string;
+  /** Heaviest gross mass the cargo was generated for (the crane's rating then), so the same ship regenerates. */
+  maxGrossMass?: number;
+  /** Where the unfinished call had got to; absent once it is complete. */
+  progress?: CallProgress | null;
+  /** The shift's pay slip so far. */
+  ledger?: { totals: Partial<LedgerTotals>; entries: LedgerEntry[] } | null;
 }
+
+/** A saved shift that can be picked up where it was left (an unfinished port call). */
+export const isResumable = (s: ShiftRecord | null | undefined): s is ShiftRecord & { progress: CallProgress } => !!s && !s.complete && !!s.progress;
 
 export interface SaveFile {
   format: 'pcs-career';
@@ -103,6 +115,69 @@ export const sanitizeCareer = (raw: unknown): CareerState | null => {
   };
 };
 
+const MAX_ITEMS = 2000;
+const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.slice(0, MAX_ITEMS).filter(isObj) : []);
+const id = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length < 40 ? v : null);
+const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+const sanitizeProgress = (raw: unknown): CallProgress | null => {
+  if (!isObj(raw)) return null;
+  const tl = isObj(raw.timeline) ? raw.timeline : {};
+  const ct = isObj(raw.counters) ? raw.counters : {};
+  const out: CallProgress = {
+    time: num(raw.time, 0, 0),
+    timeline: { startedAt: num(tl.startedAt, 0, 0), dischargeDoneAt: numOrNull(tl.dischargeDoneAt), loadDoneAt: numOrNull(tl.loadDoneAt) },
+    counters: { crewOrders: Math.floor(num(ct.crewOrders, 0, 0)), hatchCycles: Math.floor(num(ct.hatchCycles, 0, 0)), collisions: Math.floor(num(ct.collisions, 0, 0)) },
+    discharged: [],
+    loaded: [],
+    damage: [],
+    violations: [],
+  };
+  const seen = new Set<string>();
+  for (const d of list(raw.discharged)) {
+    const k = id(d.id);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.discharged.push({ id: k, at: num(d.at, 0, 0), quay: typeof d.quay === 'string' ? str(d.quay, '') : null });
+  }
+  for (const d of list(raw.loaded)) {
+    const k = id(d.id);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.loaded.push({ id: k, at: num(d.at, 0, 0) });
+  }
+  for (const d of list(raw.damage)) {
+    const k = id(d.id);
+    if (k) out.damage.push({ id: k, worstImpactSpeed: num(d.worstImpactSpeed, 0, 0, 100), hardLandings: Math.floor(num(d.hardLandings, 0, 0, 1e4)), damaged: d.damaged === true });
+  }
+  for (const v of list(raw.violations)) {
+    if (typeof v.kind !== 'string' || !(v.kind in VIOLATION_LABEL)) continue;
+    out.violations.push({ kind: v.kind as SafetyViolationKind, time: num(v.time, 0, 0), text: str(v.text, ''), penalty: Math.round(num(v.penalty, 0, 0, 1e9)), warning: v.warning === true, containerId: id(v.containerId) });
+  }
+  return out;
+};
+
+const LEDGER_KINDS: readonly LedgerKind[] = ['MOVE', 'COMPLETION', 'PRODUCTIVITY', 'DAMAGE', 'COLLISION', 'OVERLOAD', 'FINE'];
+const sanitizeLedger = (raw: unknown): ShiftRecord['ledger'] => {
+  if (!isObj(raw)) return null;
+  const totals: Partial<LedgerTotals> = {};
+  if (isObj(raw.totals)) for (const [k, v] of Object.entries(raw.totals)) if (typeof v === 'number' && Number.isFinite(v)) (totals as Record<string, number>)[k] = v;
+  const entries: LedgerEntry[] = [];
+  for (const e of list(raw.entries)) {
+    if (!LEDGER_KINDS.includes(e.kind as LedgerKind)) continue;
+    entries.push({
+      id: entries.length + 1,
+      time: num(e.time, 0, 0),
+      kind: e.kind as LedgerKind,
+      label: str(e.label, ''),
+      detail: Array.isArray(e.detail) ? e.detail.filter((x): x is string => typeof x === 'string').slice(0, 8).map((x) => x.slice(0, 200)) : [],
+      amount: Math.round(num(e.amount, 0, -1e9, 1e9)),
+      containerId: id(e.containerId),
+    });
+  }
+  return { totals, entries };
+};
+
 const sanitizeShift = (raw: unknown): ShiftRecord | null => {
   if (!isObj(raw) || typeof raw.scenarioId !== 'string') return null;
   return {
@@ -116,6 +191,10 @@ const sanitizeShift = (raw: unknown): ShiftRecord | null => {
     vessel: str(raw.vessel, ''),
     complete: raw.complete === true,
     savedAt: str(raw.savedAt, new Date().toISOString()),
+    // Optional parts only when stored (older saves have none of them).
+    ...(typeof raw.maxGrossMass === 'number' ? { maxGrossMass: num(raw.maxGrossMass, 30000, 1000, 100000) } : {}),
+    ...('progress' in raw ? { progress: raw.complete === true ? null : sanitizeProgress(raw.progress) } : {}),
+    ...('ledger' in raw ? { ledger: sanitizeLedger(raw.ledger) } : {}),
   };
 };
 

@@ -50,6 +50,20 @@ export class SafetySystem {
     return v;
   }
 
+  /**
+   * Put back the violations of a resumed shift (from a save). They count
+   * towards warnings and fines as before but are not reported again, so a
+   * fine already charged is never charged twice.
+   */
+  restore(list: ReadonlyArray<Omit<SafetyViolation, 'id'>>): void {
+    for (const r of list) {
+      if (!(r.kind in VIOLATION_LABEL)) continue;
+      this.counts.set(r.kind, (this.counts.get(r.kind) ?? 0) + 1);
+      this.violations.push({ ...r, id: this.nextId++ });
+    }
+    this.version++;
+  }
+
   /** Violations since the last drain. */
   drainNew(): SafetyViolation[] {
     return this.fresh.splice(0, this.fresh.length);

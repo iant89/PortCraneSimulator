@@ -1,0 +1,56 @@
+{
+  "$comment": "Arcade Rush tuning. Nothing here is realistic on purpose: fast drives, generous snapping, no damage. SI units: m, s, m/s, m/s².",
+  "crane": {
+    "trolley": { "maxSpeed": 15, "acceleration": 30, "braking": 45 },
+    "gantry": { "maxSpeed": 9, "acceleration": 18, "braking": 28 },
+    "hoist": { "raiseSpeed": 11, "lowerSpeed": 12, "acceleration": 40, "braking": 55, "topClearance": 6 },
+    "sway": { "frequency": 0.55, "damping": 0.38, "maxAngleDeg": 5 },
+    "popAfterGrab": 2.5,
+    "popAfterDrop": 2.0
+  },
+  "snap": {
+    "grabX": 1.6,
+    "grabZ": 2.6,
+    "grabHeight": 1.2,
+    "dropX": 1.8,
+    "dropZ": 3.5,
+    "dropHeight": 1.0,
+    "perfect": 0.45
+  },
+  "trucks": {
+    "waiting": 2,
+    "waitingAtLevel": [[3, 3]],
+    "laneXs": [-1.0, 3.0, 7.0, 11.0],
+    "arriveSpeed": 22,
+    "followSpeed": 16,
+    "repark": 14,
+    "leaveSpeed": 18,
+    "spawnBack": 90,
+    "despawnAhead": 140,
+    "stagger": 15
+  },
+  "round": {
+    "startTime": 60,
+    "maxTime": 99,
+    "timePerBox": 3,
+    "timePerfect": 2,
+    "timeHot": 5,
+    "hotChance": 0.14
+  },
+  "score": {
+    "base": 100,
+    "speedBonusWindow": 12,
+    "speedBonusPerSecond": 20,
+    "perfectBonus": 0.5,
+    "hotMultiplier": 2,
+    "blazingCycle": 5
+  },
+  "multiplier": {
+    "ladder": [1, 2, 3, 4, 5, 6, 8, 10],
+    "windowStart": 14,
+    "windowPerLevel": 1.0,
+    "windowMin": 6,
+    "grabRefill": 0.15,
+    "dropRecovery": 0.5
+  }
+}

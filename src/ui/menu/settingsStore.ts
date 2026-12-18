@@ -1,31 +1,30 @@
-import { DEFAULT_GRAPHICS, setActiveGraphics, type GraphicsSettings } from '../../engine/rendering/graphicsQuality';
+import { sanitizeGraphics, setActiveGraphics, deviceDefaultGraphics, type GraphicsSettings } from '../../engine/rendering/graphicsQuality';
+import { DEFAULT_AUDIO, liveAudio, sanitizeAudio, type AudioSettings } from '../../engine/audio/audioSettings';
+import { applyAccessibilityToDocument, defaultAccessibility, liveAccessibility, sanitizeAccessibility, type AccessibilitySettings } from '../../engine/accessibility/accessibility';
+import { DEFAULT_CONTROLS, liveControls, sanitizeControls, type ControlSettings } from '../../gameplay/input/controlSettings';
 import { DEFAULT_KEY_BINDINGS, type KeyAction, type KeyBindings } from '../../gameplay/input/InputSystem';
 
-export interface AudioSettings {
-  master: number;
-  music: number;
-  effects: number;
-}
+export type { AudioSettings };
 
 export interface UserSettings {
   graphics: GraphicsSettings;
   audio: AudioSettings;
   bindings: KeyBindings;
-  /** Touch joystick size multiplier (applies where the HUD supports it). */
-  touchHints: boolean;
+  controls: ControlSettings;
+  accessibility: AccessibilitySettings;
 }
 
 const KEY = 'pcs.settings.v1';
-const DEFAULT_AUDIO: AudioSettings = { master: 0.8, music: 0.6, effects: 0.8 };
 const FACTORY_BINDINGS: KeyBindings = JSON.parse(JSON.stringify(DEFAULT_KEY_BINDINGS));
 
 export const factoryBindings = (): KeyBindings => JSON.parse(JSON.stringify(FACTORY_BINDINGS));
 
 export const defaultSettings = (): UserSettings => ({
-  graphics: { ...DEFAULT_GRAPHICS },
+  graphics: deviceDefaultGraphics(),
   audio: { ...DEFAULT_AUDIO },
   bindings: factoryBindings(),
-  touchHints: true,
+  controls: { ...DEFAULT_CONTROLS },
+  accessibility: defaultAccessibility(),
 });
 
 /** Controls read DEFAULT_KEY_BINDINGS by reference, so changes are applied in place. */
@@ -33,25 +32,44 @@ const applyBindings = (b: KeyBindings): void => {
   for (const a of Object.keys(b) as KeyAction[]) DEFAULT_KEY_BINDINGS[a] = [...b[a]];
 };
 
+/** Push settings to the running systems (renderer, sound, input, document); they follow live. */
 export const applySettings = (s: UserSettings): void => {
   setActiveGraphics(s.graphics);
+  liveAudio.set(s.audio);
+  liveControls.set(s.controls);
+  liveAccessibility.set(s.accessibility);
+  applyAccessibilityToDocument(s.accessibility);
   applyBindings(s.bindings);
 };
 
-export const loadSettings = (): UserSettings => {
-  const d = defaultSettings();
+/** Parse stored settings, filling gaps from defaults and migrating older versions. */
+export const parseSettings = (raw: string | null): UserSettings => {
+  if (!raw) return defaultSettings();
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return d;
-    const p = JSON.parse(raw) as Partial<UserSettings>;
+    const p = JSON.parse(raw) as Partial<UserSettings> & { touchHints?: boolean };
     const bindings = factoryBindings();
     for (const a of Object.keys(bindings) as KeyAction[]) {
       const v = p.bindings?.[a];
-      if (Array.isArray(v) && v.every((x) => typeof x === 'string')) bindings[a] = v;
+      if (Array.isArray(v) && v.every((x) => typeof x === 'string')) bindings[a] = v.slice(0, 2);
     }
-    return { graphics: { ...d.graphics, ...p.graphics }, audio: { ...d.audio, ...p.audio }, bindings, touchHints: p.touchHints ?? d.touchHints };
+    return {
+      graphics: sanitizeGraphics(p.graphics),
+      audio: sanitizeAudio(p.audio),
+      bindings,
+      // v1 kept touchHints at the top level.
+      controls: sanitizeControls({ touchHints: p.touchHints, ...p.controls }),
+      accessibility: sanitizeAccessibility(p.accessibility),
+    };
   } catch {
-    return d;
+    return defaultSettings();
+  }
+};
+
+export const loadSettings = (): UserSettings => {
+  try {
+    return parseSettings(localStorage.getItem(KEY));
+  } catch {
+    return defaultSettings();
   }
 };
 

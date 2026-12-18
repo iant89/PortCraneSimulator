@@ -1,5 +1,6 @@
 import type { Vec3 } from '../../engine/math/vec3';
 import type { EnvironmentConfig, MastRow } from './EnvironmentConfig';
+import type { CraneLightingConfig } from '../crane/CraneConfig';
 
 /**
  * Artificial lighting of the berth (spec §14.1). Every floodlight is a
@@ -41,16 +42,29 @@ const mastRow = (prefix: string, row: MastRow): Fixture[] => {
 export class LightingModel {
   readonly fixtures: Fixture[] = [];
 
-  constructor(cfg: EnvironmentConfig['fixtures'], craneSuspensionHeight = 38) {
+  /**
+   * @param craneLights the crane's own floodlight fit (spec §19.2 LIGHTING):
+   * the boom lamps keep their positions and share the crane's total intensity
+   * in the same proportions as the reference fit. Defaults to the reference.
+   */
+  constructor(cfg: EnvironmentConfig['fixtures'], craneSuspensionHeight = 38, craneLights?: CraneLightingConfig) {
     this.fixtures.push(...mastRow('dock-mast', cfg.dockMasts), ...mastRow('yard-mast', cfg.yardMasts));
+    const boomTotal = cfg.craneBoom.reduce((s, b) => s + b.intensityCd, 0);
+    const boomScale = craneLights && boomTotal > 0 ? craneLights.boomIntensityCd / boomTotal : 1;
     cfg.craneBoom.forEach((b, i) => {
       for (const side of [-1, 1]) {
-        this.fixtures.push({ id: `boom-${i}-${side < 0 ? 'n' : 's'}`, group: 'CRANE', position: { x: b.x, y: b.y, z: side * 3.2 }, intensityCd: b.intensityCd / 2, onCrane: true });
+        this.fixtures.push({ id: `boom-${i}-${side < 0 ? 'n' : 's'}`, group: 'CRANE', position: { x: b.x, y: b.y, z: side * 3.2 }, intensityCd: (b.intensityCd * boomScale) / 2, onCrane: true });
       }
     });
+    const work = craneLights?.workIntensityCd ?? cfg.workLights.intensityCd;
     for (const x of [-2, 2]) {
-      this.fixtures.push({ id: `work-${x < 0 ? 'l' : 'w'}`, group: 'WORK', position: { x, y: craneSuspensionHeight - 0.4, z: 0 }, intensityCd: cfg.workLights.intensityCd / 2, onTrolley: true });
+      this.fixtures.push({ id: `work-${x < 0 ? 'l' : 'w'}`, group: 'WORK', position: { x, y: craneSuspensionHeight - 0.4, z: 0 }, intensityCd: work / 2, onTrolley: true });
     }
+  }
+
+  /** Luminous intensity of one trolley work light, cd. */
+  get workLightCd(): number {
+    return this.fixtures.find((f) => f.group === 'WORK')?.intensityCd ?? 0;
   }
 
   /** Add fixtures that belong to a scene (the ship's deck floodlights). */

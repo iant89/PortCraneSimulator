@@ -14,8 +14,8 @@ import {
   type SeatingTarget,
   type WorldContainer,
 } from '../simulation/CargoWorld';
-import { ContainerLifecycle } from './ContainerLifecycle';
-import { lengthUnits } from './ContainerTypes';
+import { ContainerLifecycle, HARD_LANDING_SPEED } from './ContainerLifecycle';
+import { lengthUnits, type ContainerSize } from './ContainerTypes';
 import { CargoDependencySystem } from './CargoDependencySystem';
 import { CargoManifestSystem, type ManifestEntry } from './CargoManifestSystem';
 import type { PortCallPlan } from './CargoGenerator';
@@ -26,7 +26,7 @@ import { DeckLayout } from '../crew/DeckLayout';
 import { groundCrewConfig, type GroundCrewConfig, type GroundCrewOverrides } from '../crew/GroundCrewConfig';
 import { GroundCrewSystem, SIGNAL_TEXT, type CrewMember, type CrewSignal, type CrewStep, type WorkOrder } from '../crew/GroundCrewSystem';
 import { LashingSystem, type Restraint } from '../lashing/LashingSystem';
-import { SafetySystem, VIOLATION_LABEL } from '../safety/SafetySystem';
+import { SafetySystem, VIOLATION_LABEL, type SafetyViolation } from '../safety/SafetySystem';
 import { truckConfig, type TruckConfig, type TruckOverrides } from '../trucks/TruckConfig';
 import { TruckSystem, type Truck, type TruckEvent } from '../trucks/TruckSystem';
 import { buildTurnaroundReport, type TurnaroundReport } from './TurnaroundReport';
@@ -55,6 +55,44 @@ import { buildTurnaroundReport, type TurnaroundReport } from './TurnaroundReport
  */
 
 export type OperationsPhase = 'DISCHARGE' | 'LOAD' | 'COMPLETE';
+
+/**
+ * Facts about the operator's work that the career system pays for or
+ * charges for (spec §23). The CMS sees the crane, the cargo and the crew, so
+ * it is the one place that knows a move was finished, how well it was set
+ * down and what went wrong on the way.
+ */
+export type OperationsRecord =
+  | {
+      type: 'MOVE';
+      containerId: string;
+      direction: 'IMPORT' | 'EXPORT';
+      size: ContainerSize;
+      grossMass: number;
+      /** Where it went: a truck chassis, a hold cell or a deck stack. */
+      to: 'TRUCK' | 'HOLD' | 'DECK';
+      /** Horizontal distance from the target centre when it first touched down, m (null if not measured). */
+      landingError: number | null;
+      /** Vertical speed at the final touchdown, m/s. */
+      landingSpeed: number;
+      /** Side contacts while it was on the hook, and the hardest one, m/s. */
+      collisions: number;
+      worstCollision: number;
+    }
+  | { type: 'DAMAGE'; containerId: string; impactSpeed: number; cause: 'LANDING' | 'COLLISION' }
+  | { type: 'COLLISION'; containerId: string | null; impactSpeed: number; hit: string | null }
+  | { type: 'VIOLATION'; violation: SafetyViolation }
+  | { type: 'OVERLOAD'; containerId: string | null }
+  | { type: 'CALL_COMPLETE'; report: TurnaroundReport };
+
+interface MoveTrack {
+  containerId: string;
+  collisions: number;
+  worstCollision: number;
+  landingSpeed: number;
+  landingError: number | null;
+  measuring: boolean;
+}
 
 export interface OperationsEvent {
   text: string;
@@ -160,6 +198,10 @@ export class ShipOperations implements CargoWorldRules {
   private stopSince: number | null = null;
   private stopViolated = false;
   private readonly underLoad = new Set<string>();
+  private readonly recordListeners = new Set<(r: OperationsRecord) => void>();
+  private move: MoveTrack | null = null;
+  private overloaded = false;
+  private readonly damaged = new Set<string>();
 
   constructor(
     readonly plan: PortCallPlan,
@@ -274,6 +316,28 @@ export class ShipOperations implements CargoWorldRules {
       loadClearance: s.loadClearance,
       targetId: !attachedId && align?.overContainer ? s.container.id : null,
     };
+    // Improper lifting: the hoist's overload protection tripped (spec §23 penalties).
+    if (s.hoist.overload && !this.overloaded) this.emitRecord({ type: 'OVERLOAD', containerId: attachedId });
+    this.overloaded = s.hoist.overload;
+  }
+
+  /** Subscribe to records of the operator's work (moves, damage, violations, the finished call). */
+  onRecord(listener: (r: OperationsRecord) => void): () => void {
+    this.recordListeners.add(listener);
+    return () => this.recordListeners.delete(listener);
+  }
+
+  private emitRecord(r: OperationsRecord): void {
+    for (const l of this.recordListeners) l(r);
+  }
+
+  /** Report damage the first time a container is damaged. */
+  private checkDamage(id: string | null, impactSpeed: number, cause: 'LANDING' | 'COLLISION'): void {
+    if (!id || this.damaged.has(id)) return;
+    const c = this.world.get(id);
+    if (!c?.lifecycle.record.damage.damaged) return;
+    this.damaged.add(id);
+    this.emitRecord({ type: 'DAMAGE', containerId: id, impactSpeed, cause });
   }
 
   /** Gantry travel along the berth that reaches every bay and staging spot, m. */
@@ -907,6 +971,7 @@ export class ShipOperations implements CargoWorldRules {
         this.phase = 'COMPLETE';
         this.timeline.loadDoneAt = this.time;
         this.report = buildTurnaroundReport(this);
+        this.emitRecord({ type: 'CALL_COMPLETE', report: this.report });
         if (this.report.ok) {
           const st = this.report.stats;
           this.say(`Port call complete: manifest verified, every container secured, hatches closed. ${st.discharged} off, ${st.loaded} on, ${st.movesPerHour.toFixed(1)} moves/h. ${this.plan.identity.name} ready for departure.`, 'ok');
@@ -951,6 +1016,7 @@ export class ShipOperations implements CargoWorldRules {
 
   private violation(kind: Parameters<SafetySystem['record']>[0], text: string, containerId: string | null): void {
     const r = this.safety.record(kind, this.time, text, containerId);
+    this.emitRecord({ type: 'VIOLATION', violation: r });
     this.say(`${VIOLATION_LABEL[kind]}: ${text}${r.warning ? ' Warning issued.' : ` Fine ${r.penalty.toLocaleString('en-GB')} cr.`}`, 'warn', 'SAFETY');
   }
 
@@ -968,13 +1034,27 @@ export class ShipOperations implements CargoWorldRules {
         if (!c) break;
         const near = this.crewInLiftZone(c);
         if (near.length) this.violation('LIFT_BEFORE_CLEARANCE', `${e.containerId} lifted with ${near.map((m) => m.name).join(', ')} in the lift zone.`, e.containerId);
+        if (this.move?.containerId !== e.containerId) this.move = { containerId: e.containerId, collisions: 0, worstCollision: 0, landingSpeed: 0, landingError: null, measuring: false };
         break;
       }
       case 'PLACED':
         this.landedAt = this.time;
+        if (this.move?.containerId === e.containerId) {
+          this.move.landingSpeed = e.impactSpeed;
+          // The landing error is measured on the next step, against the target the cones seat it on.
+          this.move.measuring = true;
+        }
+        if (e.impactSpeed > HARD_LANDING_SPEED) this.checkDamage(e.containerId, e.impactSpeed, 'LANDING');
         break;
       case 'COLLISION':
         this.counters.collisions++;
+        if (this.move && this.move.containerId === e.containerId) {
+          this.move.collisions++;
+          this.move.worstCollision = Math.max(this.move.worstCollision, e.impactSpeed);
+        }
+        this.emitRecord({ type: 'COLLISION', containerId: e.containerId, impactSpeed: e.impactSpeed, hit: e.hitContainerId ?? e.hitStatic });
+        this.checkDamage(e.containerId, e.impactSpeed, 'COLLISION');
+        this.checkDamage(e.hitContainerId, e.impactSpeed, 'COLLISION');
         break;
     }
   }
@@ -1199,13 +1279,42 @@ export class ShipOperations implements CargoWorldRules {
       const t = this.truckUnder(c, pose);
       if (!t || !this.trucks.accepting(t)) return null;
       const off = this.trucks.offsetOf(t, pose.position, pose.yaw);
+      this.measureLanding(c, Math.hypot(off.across, off.along));
       if (Math.hypot(off.across, off.along) > SEAT_CAPTURE || Math.abs(wrapHalfTurn(off.yaw)) > 0.08) return null;
       const p = this.trucks.trailerPose(t);
       return { x: p.x, z: p.z, yaw: p.yaw + Math.round(off.yaw / Math.PI) * Math.PI };
     }
     const cell = this.geometry.nearestCell(pose.position.x, pose.position.z, lengthUnits(c.instance.type.size));
+    if (cell) this.measureLanding(c, Math.hypot(cell.dx, cell.dz));
     if (!cell || Math.hypot(cell.dx, cell.dz) > SEAT_CAPTURE || Math.abs(wrapHalfTurn(pose.yaw)) > 0.08) return null;
     return { x: this.geometry.rowX(cell.rowIndex), z: this.geometry.slotZ(cell.bayIndex, cell.half), yaw: Math.round(pose.yaw / Math.PI) * Math.PI };
+  }
+
+  /** First touchdown after a landing: how far off the target centre the operator set it down. */
+  private measureLanding(c: WorldContainer, error: number): void {
+    const m = this.move;
+    if (!m || !m.measuring || m.containerId !== c.instance.containerId) return;
+    m.landingError = error;
+    m.measuring = false;
+  }
+
+  private recordMove(e: ManifestEntry, to: 'TRUCK' | 'HOLD' | 'DECK'): void {
+    const id = e.container.containerId;
+    const m = this.move?.containerId === id ? this.move : null;
+    this.move = null;
+    if (e.direction !== 'IMPORT' && e.direction !== 'EXPORT') return;
+    this.emitRecord({
+      type: 'MOVE',
+      containerId: id,
+      direction: e.direction,
+      size: e.container.type.size,
+      grossMass: e.container.grossMass,
+      to,
+      landingError: m?.landingError ?? null,
+      landingSpeed: m?.landingSpeed ?? 0,
+      collisions: m?.collisions ?? 0,
+      worstCollision: m?.worstCollision ?? 0,
+    });
   }
 
   onReleased(c: WorldContainer, verdict: PlacementVerdict): void {
@@ -1213,6 +1322,7 @@ export class ShipOperations implements CargoWorldRules {
     if (!e) return;
     const id = c.instance.containerId;
     if (verdict.location === 'SHIP' && e.assignedSlot) {
+      this.recordMove(e, e.assignedSlot.zone === 'HOLD' ? 'HOLD' : 'DECK');
       this.stowage.place({ containerId: id, slot: e.assignedSlot, type: e.container.type, grossMass: e.container.grossMass });
       e.slot = e.assignedSlot;
       e.lifecycle.transition('POSITIONED');
@@ -1236,6 +1346,7 @@ export class ShipOperations implements CargoWorldRules {
       e.quayLocation = verdict.label;
       if (e.direction === 'IMPORT' && e.transferredAt === null) {
         e.transferredAt = this.time;
+        this.recordMove(e, 'TRUCK');
         this.say(`${id} discharged to ${verdict.label}. ${this.remainingImports().length} left to discharge.`, 'ok');
       }
     } else {

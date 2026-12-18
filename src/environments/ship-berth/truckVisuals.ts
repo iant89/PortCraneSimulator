@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import type { Truck, TruckSystem } from '../../gameplay/trucks/TruckSystem';
 import type { TruckConfig } from '../../gameplay/trucks/TruckConfig';
 import { box, mat } from '../shared/CraneScene';
+import { mergeStaticChildren } from '../../engine/rendering/staticBatching';
 
 /**
  * Quay trucks as seen from the cab (Stage 5): a terminal tractor with a
@@ -84,6 +85,8 @@ export class TruckFigure {
   private readonly tractorWheels: THREE.Group[] = [];
   private readonly trailerWheels: THREE.Group[] = [];
   private readonly brakeLights: THREE.MeshStandardMaterial;
+  private readonly cabin = new THREE.Group();
+  private readonly ride = { speed: NaN, heading: 0, accel: 0, lateral: 0, pitch: 0, pitchRate: 0, roll: 0, rollRate: 0 };
 
   constructor(
     readonly truckId: string,
@@ -135,7 +138,14 @@ export class TruckFigure {
     beam.position.set(0, 0.06, front + 7.3);
     beam.renderOrder = 2;
     this.tractor.add(beam);
-    this.tractor.add(rails, cab, roof, screen, sideL, sideR, grille, bumper, headL, headR, stack, tank, fifth, tail);
+    this.tractor.add(rails, bumper, tank, fifth, tail);
+    // The cab rides on its own suspension: it pitches under braking and rolls in turns.
+    this.cabin.position.set(0, cabBottom, cabRear);
+    for (const part of [cab, roof, screen, sideL, sideR, grille, headL, headR, stack]) {
+      part.position.sub(this.cabin.position);
+      this.cabin.add(part);
+    }
+    this.tractor.add(this.cabin);
     // Steerable front wheels; twin drive wheels.
     for (const side of [-1, 1]) {
       const steer = new THREE.Group();
@@ -212,10 +222,13 @@ export class TruckFigure {
       this.trailer.add(flap);
     }
     this.group.add(this.tractor, this.trailer);
+    // Body panels, frame rails and trailer beams never move relative to their parent: one draw per material.
+    for (const g of [this.tractor, this.trailer, this.cabin]) mergeStaticChildren(g);
   }
 
-  update(t: Truck, trucks: TruckSystem): void {
+  update(t: Truck, trucks: TruckSystem, dt = 0): void {
     this.group.visible = t.state !== 'GONE';
+    this.updateRide(t, dt);
     this.tractor.position.set(t.x, 0, t.z);
     this.tractor.rotation.y = t.heading;
     const k = trucks.kingpin(t);
@@ -225,6 +238,31 @@ export class TruckFigure {
     for (const w of this.tractorWheels) w.rotation.x = t.wheelAngle;
     for (const w of this.trailerWheels) w.rotation.x = t.trailerWheelAngle;
     this.brakeLights.emissiveIntensity = t.braking ? 1.6 : lightsOn ? 0.6 : 0.15;
+  }
+
+  /** Cab suspension: a damped spring driven by the truck's longitudinal and lateral acceleration. */
+  private updateRide(t: Truck, dt: number): void {
+    const r = this.ride;
+    if (!(dt > 0) || dt > 0.25 || Number.isNaN(r.speed)) {
+      r.speed = t.speed;
+      r.heading = t.heading;
+      return;
+    }
+    const k = 1 - Math.exp(-dt / 0.15);
+    const accel = (t.speed - r.speed) / dt;
+    const yawRate = Math.atan2(Math.sin(t.heading - r.heading), Math.cos(t.heading - r.heading)) / dt;
+    r.speed = t.speed;
+    r.heading = t.heading;
+    r.accel += (Math.max(-4, Math.min(4, accel)) - r.accel) * k;
+    r.lateral += (Math.max(-4, Math.min(4, t.speed * yawRate)) - r.lateral) * k;
+    const w = 2 * Math.PI * 1.4;
+    const zeta = 0.35;
+    r.pitchRate += (-w * w * (r.pitch + 0.012 * r.accel) - 2 * zeta * w * r.pitchRate) * dt;
+    r.pitch += r.pitchRate * dt;
+    r.rollRate += (-w * w * (r.roll - 0.015 * r.lateral) - 2 * zeta * w * r.rollRate) * dt;
+    r.roll += r.rollRate * dt;
+    this.cabin.rotation.x = r.pitch;
+    this.cabin.rotation.z = r.roll;
   }
 
   dispose(): void {

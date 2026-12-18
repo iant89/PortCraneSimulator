@@ -1,0 +1,1019 @@
+{
+  "$comment": "Career progression (spec 19, 23.1, 32.4): crane models for sale and upgrade tiers. 'toward' moves a parameter from the model's factory value toward the model's structural limit (limits below). Where two categories move the same parameter (hoist + cable for the safe working load) the weakest one decides. Balancing data only: no physics code changes needed.",
+  "startingCrane": "gen1-legacy-mechanical",
+  "startingBalance": 2500,
+  "models": [
+    {
+      "craneId": "gen1-legacy-mechanical",
+      "price": 0,
+      "blurb": "The crane you inherit: a 1970s riveted lattice-boom machine with DC motors on contactors, shoe brakes and analogue gauges. Slow, stretchy and honest.",
+      "antiSwayMax": 2,
+      "upgradeCostFactor": 1,
+      "lighting": {
+        "boomIntensityCd": 110000,
+        "workIntensityCd": 20000
+      },
+      "limits": {
+        "trolley.maxSpeed": 2.1,
+        "trolley.maxAcceleration": 0.35,
+        "trolley.motorMaxForce": 32200.0,
+        "trolley.motorResponseTime": 0.36,
+        "trolley.speedLoopTimeConstant": 0.44,
+        "gantry.maxSpeed": 0.52,
+        "gantry.maxAcceleration": 0.13,
+        "gantry.motorMaxForce": 192000.0,
+        "gantry.motorResponseTime": 0.44,
+        "trolley.maxBraking": 0.51,
+        "trolley.emergencyBraking": 0.96,
+        "gantry.maxBraking": 0.18,
+        "gantry.emergencyBraking": 0.36,
+        "hoist.maxDeceleration": 0.44,
+        "hoist.emergencyDeceleration": 1.08,
+        "hoist.maxRaiseSpeedEmpty": 0.53,
+        "hoist.ratedLoadSpeedFactor": 0.53,
+        "hoist.maxLowerSpeed": 0.66,
+        "hoist.maxAcceleration": 0.34,
+        "hoist.motorResponseTime": 0.34,
+        "hoist.speedLoopTimeConstant": 0.37,
+        "hoist.ratedCapacity": 36000.0,
+        "cable.axialStiffness": 236000000.0,
+        "cable.dampingRatio": 0.268,
+        "cable.ropeSpread": 1.64,
+        "cable.yawDampingRatio": 0.033,
+        "spreader.twistlockTime": 2.2,
+        "spreader.alignmentTolerance": 0.092,
+        "trolley.serviceBrakeForce": 15000,
+        "gantry.serviceBrakeForce": 75000.0
+      }
+    },
+    {
+      "craneId": "gen2-refurbished",
+      "price": 75000,
+      "blurb": "Rebuilt in the 1990s with thyristor drives, newer ropes and a digital readout panel. Basic sway assistance damps the worst of the swing.",
+      "antiSwayMax": 3,
+      "upgradeCostFactor": 1.6,
+      "lighting": {
+        "boomIntensityCd": 180000,
+        "workIntensityCd": 35000
+      },
+      "limits": {
+        "trolley.maxSpeed": 3.4,
+        "trolley.maxAcceleration": 0.66,
+        "trolley.motorMaxForce": 60000.0,
+        "trolley.motorResponseTime": 0.228,
+        "trolley.speedLoopTimeConstant": 0.328,
+        "gantry.maxSpeed": 0.69,
+        "gantry.maxAcceleration": 0.18,
+        "gantry.motorMaxForce": 268000.0,
+        "gantry.motorResponseTime": 0.34,
+        "trolley.maxBraking": 0.86,
+        "trolley.emergencyBraking": 1.56,
+        "gantry.maxBraking": 0.23,
+        "gantry.emergencyBraking": 0.46,
+        "hoist.maxDeceleration": 0.62,
+        "hoist.emergencyDeceleration": 1.44,
+        "hoist.maxRaiseSpeedEmpty": 0.86,
+        "hoist.ratedLoadSpeedFactor": 0.58,
+        "hoist.maxLowerSpeed": 1.04,
+        "hoist.maxAcceleration": 0.49,
+        "hoist.motorResponseTime": 0.24,
+        "hoist.speedLoopTimeConstant": 0.32,
+        "hoist.ratedCapacity": 46000.0,
+        "cable.axialStiffness": 296000000.0,
+        "cable.dampingRatio": 0.292,
+        "cable.ropeSpread": 2.04,
+        "cable.yawDampingRatio": 0.038,
+        "spreader.twistlockTime": 1.7,
+        "spreader.alignmentTolerance": 0.112,
+        "trolley.serviceBrakeForce": 30000,
+        "gantry.serviceBrakeForce": 110000.0
+      }
+    },
+    {
+      "craneId": "gen3-modern",
+      "price": 200000,
+      "blurb": "A welded box-girder crane with AC drives, a crane management terminal and automatic anti-sway. Telescopic spreader takes 45 ft boxes.",
+      "antiSwayMax": 4,
+      "upgradeCostFactor": 2.4,
+      "lighting": {
+        "boomIntensityCd": 330000,
+        "workIntensityCd": 60000
+      },
+      "limits": {
+        "trolley.maxSpeed": 4.3,
+        "trolley.maxAcceleration": 0.92,
+        "trolley.motorMaxForce": 82000.0,
+        "trolley.motorResponseTime": 0.144,
+        "trolley.speedLoopTimeConstant": 0.244,
+        "gantry.maxSpeed": 0.84,
+        "gantry.maxAcceleration": 0.23,
+        "gantry.motorMaxForce": 336000.0,
+        "gantry.motorResponseTime": 0.27,
+        "trolley.maxBraking": 1.12,
+        "trolley.emergencyBraking": 1.92,
+        "gantry.maxBraking": 0.28,
+        "gantry.emergencyBraking": 0.56,
+        "hoist.maxDeceleration": 0.76,
+        "hoist.emergencyDeceleration": 1.72,
+        "hoist.maxRaiseSpeedEmpty": 1.18,
+        "hoist.maxLowerSpeed": 1.38,
+        "hoist.maxAcceleration": 0.64,
+        "hoist.motorResponseTime": 0.17,
+        "hoist.speedLoopTimeConstant": 0.27,
+        "hoist.ratedCapacity": 56600.0,
+        "cable.axialStiffness": 356000000.0,
+        "cable.dampingRatio": 0.312,
+        "cable.ropeSpread": 2.44,
+        "cable.yawDampingRatio": 0.043,
+        "spreader.twistlockTime": 1.32,
+        "spreader.alignmentTolerance": 0.138,
+        "trolley.serviceBrakeForce": 40000,
+        "gantry.serviceBrakeForce": 150000.0
+      }
+    },
+    {
+      "craneId": "gen4-advanced",
+      "price": 420000,
+      "blurb": "Predictive load control with wind compensation, a panoramic cab, CCTV on the trolley and stiffer, wider reeving.",
+      "antiSwayMax": 4,
+      "upgradeCostFactor": 3.2,
+      "lighting": {
+        "boomIntensityCd": 420000,
+        "workIntensityCd": 80000
+      },
+      "limits": {
+        "trolley.maxSpeed": 4.8,
+        "trolley.maxAcceleration": 1.12,
+        "trolley.motorMaxForce": 102000.0,
+        "trolley.motorResponseTime": 0.096,
+        "trolley.speedLoopTimeConstant": 0.196,
+        "gantry.maxSpeed": 0.96,
+        "gantry.maxAcceleration": 0.28,
+        "gantry.motorMaxForce": 396000.0,
+        "gantry.motorResponseTime": 0.22,
+        "trolley.maxBraking": 1.32,
+        "trolley.emergencyBraking": 2.12,
+        "gantry.maxBraking": 0.33,
+        "gantry.emergencyBraking": 0.66,
+        "hoist.maxDeceleration": 0.86,
+        "hoist.emergencyDeceleration": 1.92,
+        "hoist.maxRaiseSpeedEmpty": 1.42,
+        "hoist.ratedLoadSpeedFactor": 0.63,
+        "hoist.maxLowerSpeed": 1.68,
+        "hoist.maxAcceleration": 0.76,
+        "hoist.motorResponseTime": 0.12,
+        "hoist.speedLoopTimeConstant": 0.22,
+        "hoist.ratedCapacity": 63400.0,
+        "cable.axialStiffness": 422000000.0,
+        "cable.dampingRatio": 0.338,
+        "cable.ropeSpread": 2.84,
+        "cable.yawDampingRatio": 0.048,
+        "spreader.twistlockTime": 1.08,
+        "spreader.alignmentTolerance": 0.168,
+        "trolley.serviceBrakeForce": 50000,
+        "gantry.serviceBrakeForce": 180000.0
+      }
+    },
+    {
+      "craneId": "gen5-premium",
+      "price": 750000,
+      "blurb": "Top of the range: precision positioning, the fastest drives on the berth and a glass-floored panoramic cab.",
+      "antiSwayMax": 4,
+      "upgradeCostFactor": 4,
+      "lighting": {
+        "boomIntensityCd": 500000,
+        "workIntensityCd": 100000
+      },
+      "limits": {
+        "trolley.maxSpeed": 5.3,
+        "trolley.maxAcceleration": 1.32,
+        "trolley.motorMaxForce": 122000.0,
+        "trolley.motorResponseTime": 0.056,
+        "trolley.speedLoopTimeConstant": 0.156,
+        "gantry.maxSpeed": 1.06,
+        "gantry.maxAcceleration": 0.33,
+        "gantry.motorMaxForce": 456000.0,
+        "gantry.motorResponseTime": 0.17,
+        "trolley.maxBraking": 1.52,
+        "trolley.emergencyBraking": 2.32,
+        "gantry.maxBraking": 0.38,
+        "gantry.emergencyBraking": 0.76,
+        "hoist.maxDeceleration": 0.96,
+        "hoist.emergencyDeceleration": 2.12,
+        "hoist.maxRaiseSpeedEmpty": 1.62,
+        "hoist.ratedLoadSpeedFactor": 0.68,
+        "hoist.maxLowerSpeed": 1.98,
+        "hoist.maxAcceleration": 0.86,
+        "hoist.motorResponseTime": 0.07,
+        "hoist.speedLoopTimeConstant": 0.17,
+        "hoist.ratedCapacity": 67400.0,
+        "cable.axialStiffness": 492000000.0,
+        "cable.dampingRatio": 0.368,
+        "cable.ropeSpread": 3.24,
+        "cable.yawDampingRatio": 0.053,
+        "spreader.twistlockTime": 0.88,
+        "spreader.alignmentTolerance": 0.198,
+        "trolley.serviceBrakeForce": 60000,
+        "gantry.serviceBrakeForce": 210000.0
+      }
+    }
+  ],
+  "upgrades": [
+    {
+      "id": "motors",
+      "label": "Motors",
+      "summary": "Trolley and gantry drives: acceleration, top speed and how quickly the motors answer the stick.",
+      "tiers": [
+        {
+          "name": "Rewound motors",
+          "description": "Motors rewound, contactors and resistor banks replaced. A little more pull and a quicker response.",
+          "price": 4000,
+          "effects": [
+            {
+              "path": "trolley.maxSpeed",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "trolley.maxAcceleration",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "trolley.motorMaxForce",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "trolley.motorResponseTime",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "trolley.speedLoopTimeConstant",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.maxSpeed",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.maxAcceleration",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.motorMaxForce",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.motorResponseTime",
+              "mode": "toward",
+              "value": 0.35
+            }
+          ]
+        },
+        {
+          "name": "Thyristor DC drives",
+          "description": "Stepless speed control replaces the contactor steps. Noticeably faster and smoother off the mark.",
+          "price": 9000,
+          "effects": [
+            {
+              "path": "trolley.maxSpeed",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "trolley.maxAcceleration",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "trolley.motorMaxForce",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "trolley.motorResponseTime",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "trolley.speedLoopTimeConstant",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.maxSpeed",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.maxAcceleration",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.motorMaxForce",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.motorResponseTime",
+              "mode": "toward",
+              "value": 0.7
+            }
+          ]
+        },
+        {
+          "name": "AC vector drives",
+          "description": "Full torque from standstill and the fastest response this structure can take.",
+          "price": 18000,
+          "effects": [
+            {
+              "path": "trolley.maxSpeed",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "trolley.maxAcceleration",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "trolley.motorMaxForce",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "trolley.motorResponseTime",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "trolley.speedLoopTimeConstant",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.maxSpeed",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.maxAcceleration",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.motorMaxForce",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.motorResponseTime",
+              "mode": "toward",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "braking",
+      "label": "Braking",
+      "summary": "Service and emergency braking on the trolley, gantry and hoist: stopping distance and how hard the load is checked.",
+      "tiers": [
+        {
+          "name": "Relined brake shoes",
+          "description": "New linings and adjusted springs. Shorter, more predictable stops.",
+          "price": 3500,
+          "effects": [
+            {
+              "path": "trolley.maxBraking",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "trolley.emergencyBraking",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.maxBraking",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.emergencyBraking",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.maxDeceleration",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.emergencyDeceleration",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "trolley.serviceBrakeForce",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.serviceBrakeForce",
+              "mode": "toward",
+              "value": 0.35
+            }
+          ]
+        },
+        {
+          "name": "Thruster disc brakes",
+          "description": "Hydraulic thruster discs replace the shoes. Firmer stops, less snatch on the load.",
+          "price": 8000,
+          "effects": [
+            {
+              "path": "trolley.maxBraking",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "trolley.emergencyBraking",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.maxBraking",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.emergencyBraking",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.maxDeceleration",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.emergencyDeceleration",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "trolley.serviceBrakeForce",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.serviceBrakeForce",
+              "mode": "toward",
+              "value": 0.7
+            }
+          ]
+        },
+        {
+          "name": "Regenerative braking",
+          "description": "The drives brake electrically and the discs only hold. The strongest stops the structure allows.",
+          "price": 16000,
+          "effects": [
+            {
+              "path": "trolley.maxBraking",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "trolley.emergencyBraking",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.maxBraking",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.emergencyBraking",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.maxDeceleration",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.emergencyDeceleration",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "trolley.serviceBrakeForce",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.serviceBrakeForce",
+              "mode": "toward",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hoist",
+      "label": "Hoist",
+      "summary": "Hoist drive and gearbox: lifting and lowering speed, rope control and the load the hoist can take.",
+      "tiers": [
+        {
+          "name": "Gearbox overhaul",
+          "description": "Hoist gearbox and drum bearings rebuilt. Faster lifting and a little more capacity.",
+          "price": 4500,
+          "effects": [
+            {
+              "path": "hoist.maxRaiseSpeedEmpty",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.ratedLoadSpeedFactor",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.maxLowerSpeed",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.maxAcceleration",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.motorResponseTime",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.speedLoopTimeConstant",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.ratedCapacity",
+              "mode": "toward",
+              "value": 0.35
+            }
+          ]
+        },
+        {
+          "name": "Hoist DC drive",
+          "description": "Controlled lowering speed and a quicker hoist response under load.",
+          "price": 10000,
+          "effects": [
+            {
+              "path": "hoist.maxRaiseSpeedEmpty",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.ratedLoadSpeedFactor",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.maxLowerSpeed",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.maxAcceleration",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.motorResponseTime",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.speedLoopTimeConstant",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.ratedCapacity",
+              "mode": "toward",
+              "value": 0.7
+            }
+          ]
+        },
+        {
+          "name": "Hoist vector drive",
+          "description": "Load-dependent speed: light boxes come up fast, heavy ones at full torque.",
+          "price": 20000,
+          "effects": [
+            {
+              "path": "hoist.maxRaiseSpeedEmpty",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.ratedLoadSpeedFactor",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.maxLowerSpeed",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.maxAcceleration",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.motorResponseTime",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.speedLoopTimeConstant",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.ratedCapacity",
+              "mode": "toward",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cable",
+      "label": "Cable system",
+      "summary": "Wire ropes and reeving: rope stretch, bounce, twist and, with the hoist, the safe working load.",
+      "tiers": [
+        {
+          "name": "New wire rope",
+          "description": "Fresh six-strand rope on every fall. Less stretch and bounce.",
+          "price": 3000,
+          "effects": [
+            {
+              "path": "cable.axialStiffness",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "cable.dampingRatio",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "cable.ropeSpread",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "cable.yawDampingRatio",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.ratedCapacity",
+              "mode": "toward",
+              "value": 0.35
+            }
+          ]
+        },
+        {
+          "name": "Rotation-resistant rope",
+          "description": "Rotation-resistant rope with wider reeving. The load twists less and settles sooner.",
+          "price": 7000,
+          "effects": [
+            {
+              "path": "cable.axialStiffness",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "cable.dampingRatio",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "cable.ropeSpread",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "cable.yawDampingRatio",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.ratedCapacity",
+              "mode": "toward",
+              "value": 0.7
+            }
+          ]
+        },
+        {
+          "name": "Compacted-strand rope",
+          "description": "Stiffest rope and widest reeving this headblock takes.",
+          "price": 14000,
+          "effects": [
+            {
+              "path": "cable.axialStiffness",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "cable.dampingRatio",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "cable.ropeSpread",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "cable.yawDampingRatio",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.ratedCapacity",
+              "mode": "toward",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spreader",
+      "label": "Spreader",
+      "summary": "Alignment help, twistlock speed and the container lengths the spreader can take.",
+      "tiers": [
+        {
+          "name": "Flipper guides",
+          "description": "Hydraulic corner flippers that guide the spreader onto the castings.",
+          "price": 5000,
+          "effects": [
+            {
+              "path": "spreader.alignmentAssist",
+              "mode": "atLeast",
+              "value": true
+            },
+            {
+              "path": "spreader.alignmentTolerance",
+              "mode": "toward",
+              "value": 0.5
+            }
+          ]
+        },
+        {
+          "name": "Fast twistlock actuators",
+          "description": "Twistlocks turn in a fraction of the time, with better landing sensors.",
+          "price": 9000,
+          "effects": [
+            {
+              "path": "spreader.alignmentAssist",
+              "mode": "atLeast",
+              "value": true
+            },
+            {
+              "path": "spreader.alignmentTolerance",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "spreader.twistlockTime",
+              "mode": "toward",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "name": "Telescopic 45 ft frame",
+          "description": "The spreader telescopes out to 45 ft containers.",
+          "price": 15000,
+          "effects": [
+            {
+              "path": "spreader.alignmentAssist",
+              "mode": "atLeast",
+              "value": true
+            },
+            {
+              "path": "spreader.alignmentTolerance",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "spreader.twistlockTime",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "spreader.compatibleSizes",
+              "mode": "include",
+              "value": "45ft"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "antiSway",
+      "label": "Anti-sway",
+      "summary": "Sway control electronics. It works through the drives, so it can never do more than the motors and brakes allow.",
+      "tiers": [
+        {
+          "name": "Basic assistance",
+          "description": "Sway sensor and a gentle damping correction on the trolley.",
+          "price": 8000,
+          "effects": [
+            {
+              "path": "antiSwayLevel",
+              "mode": "atLeast",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "name": "Automatic stabilization",
+          "description": "Closed-loop sway damping on the trolley drive.",
+          "price": 20000,
+          "effects": [
+            {
+              "path": "antiSwayLevel",
+              "mode": "atLeast",
+              "value": 2
+            }
+          ]
+        },
+        {
+          "name": "Predictive control",
+          "description": "Input shaping, a wind model and gantry-axis damping.",
+          "price": 45000,
+          "effects": [
+            {
+              "path": "antiSwayLevel",
+              "mode": "atLeast",
+              "value": 3
+            }
+          ]
+        },
+        {
+          "name": "Precision positioning",
+          "description": "Position hold and the fastest sway sensing available.",
+          "price": 90000,
+          "effects": [
+            {
+              "path": "antiSwayLevel",
+              "mode": "atLeast",
+              "value": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cab",
+      "label": "Operator cab",
+      "summary": "Instrumentation, camera systems and visibility from the cab.",
+      "tiers": [
+        {
+          "name": "Digital readouts",
+          "description": "Digital hoist, trolley and load-cell readouts, and a heated floor window with a wiper.",
+          "price": 3000,
+          "effects": [
+            {
+              "path": "cab.instrumentation",
+              "mode": "atLeast",
+              "value": 1
+            },
+            {
+              "path": "cab.floorWindow",
+              "mode": "atLeast",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "Crane management terminal",
+          "description": "Full CMS screens: wind, sway, job and cargo assignment.",
+          "price": 7000,
+          "effects": [
+            {
+              "path": "cab.instrumentation",
+              "mode": "atLeast",
+              "value": 2
+            },
+            {
+              "path": "cab.floorWindow",
+              "mode": "atLeast",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "Load monitor and CCTV",
+          "description": "Sway trace on the main screen and a trolley camera looking down the ropes (camera mode CCTV).",
+          "price": 12000,
+          "effects": [
+            {
+              "path": "cab.instrumentation",
+              "mode": "atLeast",
+              "value": 3
+            },
+            {
+              "path": "cab.floorWindow",
+              "mode": "atLeast",
+              "value": true
+            },
+            {
+              "path": "cab.cctv",
+              "mode": "atLeast",
+              "value": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lighting",
+      "label": "Lighting",
+      "summary": "Boom floodlights and trolley work lights: coverage, reach and night visibility.",
+      "tiers": [
+        {
+          "name": "Sodium boom floods",
+          "description": "Extra sodium floodlights under the boom.",
+          "price": 2500,
+          "effects": [
+            {
+              "path": "lighting.boomIntensityCd",
+              "mode": "atLeast",
+              "value": 220000
+            },
+            {
+              "path": "lighting.workIntensityCd",
+              "mode": "atLeast",
+              "value": 40000
+            }
+          ]
+        },
+        {
+          "name": "Metal-halide floods",
+          "description": "Whiter, stronger floods and brighter work lights under the trolley.",
+          "price": 6000,
+          "effects": [
+            {
+              "path": "lighting.boomIntensityCd",
+              "mode": "atLeast",
+              "value": 330000
+            },
+            {
+              "path": "lighting.workIntensityCd",
+              "mode": "atLeast",
+              "value": 65000
+            }
+          ]
+        },
+        {
+          "name": "LED floodlight package",
+          "description": "Full LED fit: the most light over the ship and the lanes.",
+          "price": 12000,
+          "effects": [
+            {
+              "path": "lighting.boomIntensityCd",
+              "mode": "atLeast",
+              "value": 480000
+            },
+            {
+              "path": "lighting.workIntensityCd",
+              "mode": "atLeast",
+              "value": 100000
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

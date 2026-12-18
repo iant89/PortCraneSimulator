@@ -110,7 +110,9 @@ export class LinearDrive {
 
     // Force balance: the motors must supply m·a minus whatever the load provides.
     let motorForce = c.mass * commandedAccel - externalForce;
-    const forceLimit = emergencyStop ? c.motorMaxForce * 2 : c.motorMaxForce;
+    // While slowing down, service brakes (where fitted) add to the motors' retarding force.
+    const retarding = v !== 0 && Math.sign(motorForce) === -Math.sign(v) && Math.abs(vRef) < Math.abs(v);
+    const forceLimit = emergencyStop ? c.motorMaxForce * 2 : c.motorMaxForce + (retarding ? (c.serviceBrakeForce ?? 0) : 0);
     const saturated = Math.abs(motorForce) > forceLimit;
     motorForce = clamp(motorForce, -forceLimit, forceLimit);
     let acceleration = (motorForce + externalForce) / c.mass;

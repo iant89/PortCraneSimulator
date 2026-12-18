@@ -13,6 +13,11 @@ import { REFUSAL_TEXT, type SpreaderEvent } from '../../gameplay/spreader/Spread
 import type { LampId } from './OperatorCab';
 import type { InstrumentData } from './CabDisplays';
 import { formatClock, type EnvironmentEvent, type EnvironmentOptions, type EnvironmentState } from '../../gameplay/environment/EnvironmentSystem';
+import { FrameRenderer } from '../../engine/rendering/FrameRenderer';
+import { liveAccessibility } from '../../engine/accessibility/accessibility';
+import { haptic, liveControls } from '../../gameplay/input/controlSettings';
+import { DEFAULT_KEY_BINDINGS, keyLabel } from '../../gameplay/input/InputSystem';
+import * as THREE from 'three/webgpu';
 
 /** Emulated render frame rates for testing frame-rate independence in the browser (spec §32.3). */
 export type FrameRateMode = 'native' | 120 | 90 | 60 | 30 | 20 | 'variable';
@@ -28,6 +33,23 @@ export interface FrameStats {
   droppedTime: number;
   paused: boolean;
   hiddenPause: boolean;
+  /** Main-thread time spent on the frame (simulation steps, scene update, render submission), ms. */
+  cpuMs: number;
+  drawCalls: number;
+  triangles: number;
+  /** Device pixel ratio being rendered (after the user scale and adaptive resolution). */
+  pixelRatio: number;
+  /** Adaptive resolution multiplier, 1 = full. */
+  dynamicScale: number;
+}
+
+/** A sound shown as text (accessibility captions). */
+export interface SoundCaption {
+  id: number;
+  text: string;
+  kind: 'machinery' | 'alert' | 'ambience';
+  /** performance.now() when it was heard, ms. */
+  at: number;
 }
 
 export interface SwingSample {
@@ -55,6 +77,8 @@ export interface OperatorState {
   containersHandled: number;
   radio: RadioMessage[];
   lamps: Record<LampId, boolean>;
+  /** Recent sounds, newest last (shown when captions are on). */
+  captions: SoundCaption[];
 }
 
 export interface TelemetrySnapshot {
@@ -88,6 +112,8 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   readonly joysticks = new VirtualJoystickSource();
   private readonly keyboard: KeyboardSource;
   private renderer?: WebGPURenderer;
+  /** Output stage: tone mapping, bloom, resolution and frame cap (null until mounted). */
+  output: FrameRenderer | null = null;
   private orbit?: OrbitControls;
   private raf = 0;
   private lastFrameTime: number | null = null;
@@ -109,6 +135,10 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   private lastInstrumentDraw = 0;
   private movedSinceHook = false;
   private lastLightningWarning = -Infinity;
+  private captionId = 0;
+  private lastSpreaderLength = 0;
+  private cpuEma = 0;
+  private readonly focusTarget = new THREE.Vector3();
   operator: OperatorState = {
     workLights: false,
     wipers: false,
@@ -117,6 +147,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     containersHandled: 0,
     radio: [],
     lamps: { landed: false, locked: false, unlocked: true, aligned: false, estop: false, lights: false, wipers: false, horn: false },
+    captions: [],
   };
 
   cameraMode: CameraMode = 'cab';
@@ -132,6 +163,11 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     droppedTime: 0,
     paused: false,
     hiddenPause: false,
+    cpuMs: 0,
+    drawCalls: 0,
+    triangles: 0,
+    pixelRatio: 1,
+    dynamicScale: 1,
   };
 
   constructor(
@@ -165,6 +201,16 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.input.addSource(pad);
     this.sim.setInputProvider(() => this.input.sample());
     this.scene.attachEnvironment(this.sim.environment);
+    this.cleanup.push(
+      liveControls.subscribe((c) => (this.joysticks.deadZone = c.touchDeadZone)),
+      liveAccessibility.subscribe((a) => this.scene.setAccessibility(a)),
+    );
+    this.sound.onCaption = (c) => {
+      const now = performance.now();
+      const list = this.operator.captions.filter((x) => now - x.at < 4000 && x.text !== c.text);
+      list.push({ id: ++this.captionId, text: c.text, kind: c.kind, at: now });
+      this.operator.captions = list.slice(-4);
+    };
   }
 
   async mount(canvas: HTMLCanvasElement, preference: RendererPreference = 'auto'): Promise<void> {
@@ -175,6 +221,10 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     }
     this.renderer = renderer;
     this.stats.backend = backend;
+    const output = new FrameRenderer(renderer, backend, this.scene.scene);
+    output.onShadowMapSize = (size) => this.scene.setShadowQuality(size);
+    this.scene.setShadowQuality(output.graphics.shadowMapSize);
+    this.output = output;
     this.orbit = new OrbitControls(this.scene.cameras.orbit, canvas);
     this.orbit.enableDamping = true;
     this.orbit.maxPolarAngle = Math.PI * 0.49;
@@ -184,6 +234,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       renderer.setSize(w, h, false);
+      output.refreshResolution();
       this.scene.resize(w, h);
     };
     resize();
@@ -203,8 +254,10 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     };
     const move = (e: PointerEvent) => {
       if (!dragging) return;
-      this.scene.cabYaw = Math.max(-1.6, Math.min(1.6, this.scene.cabYaw - (e.clientX - lx) * 0.004));
-      this.scene.cabPitch = Math.max(-1.5, Math.min(0.3, this.scene.cabPitch - (e.clientY - ly) * 0.004));
+      const c = liveControls.value;
+      const k = 0.004 * c.lookSensitivity;
+      this.scene.cabYaw = Math.max(-1.6, Math.min(1.6, this.scene.cabYaw - (e.clientX - lx) * k));
+      this.scene.cabPitch = Math.max(-1.5, Math.min(0.3, this.scene.cabPitch - (e.clientY - ly) * k * (c.invertLook ? -1 : 1)));
       lx = e.clientX;
       ly = e.clientY;
     };
@@ -232,6 +285,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     // Spec §16.2: pause safely while the tab is hidden; resume without catch-up.
     const onVisibility = () => {
       this.hiddenPause = document.hidden;
+      this.sound.setBackground(document.hidden);
       this.applyPause();
       this.lastFrameTime = null;
     };
@@ -254,13 +308,16 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.raf = requestAnimationFrame(this.frame);
     if (!this.renderer) return;
 
-    // Frame-rate emulation: skip animation frames to present at the chosen rate.
+    // Frame-rate emulation (sandbox) or the frame cap (settings): skip animation frames.
+    // While paused behind a menu the scene is only a backdrop, so it drops to 15 fps to save power.
     if (now < this.stallUntil) return;
     if (this.lastFrameTime !== null) {
       const since = now - this.lastPresented;
-      if (typeof this.frameRateMode === 'number' && since < 1000 / this.frameRateMode - 1) return;
+      const cap = this.userPaused ? 15 : typeof this.frameRateMode === 'number' ? this.frameRateMode : undefined;
+      if (!this.output!.shouldPresent(now, cap)) return;
       if (this.frameRateMode === 'variable' && since < this.nextVariableInterval) return;
     }
+    const cpuStart = performance.now();
     this.nextVariableInterval = 8 + Math.random() * 62;
 
     const deltaMs = this.lastFrameTime === null ? 0 : now - this.lastFrameTime;
@@ -270,7 +327,8 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     const result = this.runner.frame(deltaMs / 1000);
     this.renderState = result.renderState;
     if (result.clamped) this.stats.clampedFrames++;
-    if (deltaMs > 0) this.fpsEma += (1000 / deltaMs - this.fpsEma) * 0.08;
+    // Time-weighted (half a second), so slow frame rates read true quickly.
+    if (deltaMs > 0) this.fpsEma += (1000 / deltaMs - this.fpsEma) * (1 - Math.exp(-deltaMs / 500));
     this.stats.renderFps = this.fpsEma;
     this.stats.stepsLastFrame = result.steps;
     this.stats.alpha = result.alpha;
@@ -305,22 +363,62 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       this.lastInstrumentDraw = now;
       this.scene.updateInstruments(this.instrumentData(state));
     }
-    const motion = Math.max(Math.abs(state.trolley.velocity) / this.sim.config.trolley.maxSpeed, Math.abs(state.hoist.cableVelocity) / this.sim.config.hoist.maxLowerSpeed);
-    this.sound.setMotorLevel(this.userPaused || this.hiddenPause ? 0 : motion);
+    this.updateDriveSound(state, silent, deltaMs / 1000);
     if (this.cameraMode === 'orbit' && this.orbit) {
-      const focus = this.scene.focusPoint(this.renderState);
-      const delta = focus.clone().sub(this.orbit.target).multiplyScalar(0.08);
+      const delta = this.focusTarget.copy(this.scene.focusPoint(this.renderState)).sub(this.orbit.target).multiplyScalar(0.08);
       this.orbit.target.add(delta);
       this.scene.cameras.orbit.position.add(delta);
       this.orbit.update();
     }
-    this.renderer.render(this.scene.scene, this.scene.cameras[this.cameraMode]);
+    const output = this.output!;
+    const darkness = this.scene.envView?.darkness ?? 0;
+    output.bloomStrength = 0.18 + 0.5 * darkness;
+    // The tone curve rolls off floodlit highlights; open up a touch at night to keep the pools of light bright.
+    this.renderer.toneMappingExposure = 1 + 0.3 * darkness;
+    if (output.graphics.reflections) this.scene.envView?.updateReflections(this.renderer, deltaMs / 1000);
+    else this.scene.envView?.clearReflections();
+    output.render(this.scene.cameras[this.cameraMode]);
+    output.presented(now, deltaMs);
+    const cpu = performance.now() - cpuStart;
+    this.cpuEma += (cpu - this.cpuEma) * 0.05;
+    this.stats.cpuMs = this.cpuEma;
+    this.stats.drawCalls = output.stats.drawCalls;
+    this.stats.triangles = output.stats.triangles;
+    this.stats.pixelRatio = output.stats.pixelRatio;
+    this.stats.dynamicScale = output.stats.dynamicScale;
 
     if (now - this.publishTimer > 100) {
       this.publishTimer = now;
       this.publish();
     }
   };
+
+  /** Crane drive sounds from the simulated drives (not from the input: anti-sway and ramps move them too). */
+  private updateDriveSound(state: CraneSimulationState, silent: boolean, dt: number): void {
+    const c = this.sim.config;
+    const rated = c.hoist.ratedCapacity || 1;
+    const length = this.renderState.spreaderLength;
+    const telescoping = dt > 0 && Math.abs(length - this.lastSpreaderLength) / dt > 0.05;
+    this.lastSpreaderLength = length;
+    const w = state.load.angularVelocity;
+    this.sound.setDrives({
+      trolley: Math.abs(state.trolley.velocity) / c.trolley.maxSpeed,
+      gantry: Math.abs(state.gantry.velocity) / c.gantry.maxSpeed,
+      hoist: Math.abs(state.hoist.cableVelocity) / Math.max(c.hoist.maxLowerSpeed, c.hoist.maxRaiseSpeedEmpty, 0.1),
+      hoistRaising: state.hoist.cableVelocity < -0.02,
+      load: state.hoist.measuredPayload / rated,
+      brakes: { trolley: state.trolley.brakeEngaged, gantry: state.gantry.brakeEngaged, hoist: state.hoist.brakeEngaged },
+      swingRate: Math.hypot(w.x, w.z),
+      telescoping,
+      driveType: c.generation <= 2 ? 'dc' : 'vfd',
+      silent,
+    });
+  }
+
+  /** Paused or hidden: machinery and ambience go quiet. */
+  protected get silent(): boolean {
+    return this.userPaused || this.hiddenPause;
+  }
 
   /** Environment hook, once per rendered frame after the physics steps. */
   protected onFrame(_dt: number): void {}
@@ -354,7 +452,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       state: this.sim.state,
       stats: { ...this.stats },
       history: this.history.slice(),
-      operator: { ...this.operator, radio: this.operator.radio.slice(), lamps: { ...this.operator.lamps } },
+      operator: { ...this.operator, radio: this.operator.radio.slice(), lamps: { ...this.operator.lamps }, captions: this.operator.captions.slice() },
       environment: this.sim.environment.snapshot(),
     };
   }
@@ -372,43 +470,48 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     for (const e of events) {
       switch (e.type) {
         case 'LANDED':
-          this.sound.clunk(false);
+          this.sound.clunk(0.25, 'Spreader lands on container');
+          haptic(15);
           this.radio('SPREADER', 'Landed on container roof.', 'info');
           break;
         case 'LOCK_STARTED':
           this.sound.whir(lockTime);
           break;
         case 'LOCKED':
-          this.sound.clunk(true);
+          this.sound.clunk(0.6, 'Twistlocks lock, clunk');
+          haptic([20, 40, 20]);
           this.movedSinceHook = false;
           this.radio('SPREADER', `Twistlocks locked on ${e.containerId}.`, 'ok');
           break;
         case 'LOCK_ABORTED':
-          this.sound.beep();
+          this.sound.beep('Warning tone: lock aborted');
           this.radio('SPREADER', 'Lock aborted: spreader lifted while locking.', 'warn');
           break;
         case 'UNLOCK_STARTED':
           this.sound.whir(lockTime);
           break;
         case 'UNLOCKED':
-          this.sound.clunk(true);
+          this.sound.clunk(0.6, 'Twistlocks open, clunk');
+          haptic(20);
           if (this.movedSinceHook) this.operator.containersHandled++;
           this.radio('SPREADER', `Twistlocks open. ${e.containerId} released.`, 'ok');
           break;
         case 'LOCK_REFUSED':
         case 'UNLOCK_REFUSED':
-          this.sound.beep();
+          this.sound.beep(`Warning tone: ${e.type === 'LOCK_REFUSED' ? 'lock' : 'unlock'} refused`);
           this.radio('SPREADER', `${e.type === 'LOCK_REFUSED' ? 'Lock' : 'Unlock'} refused: ${REFUSAL_TEXT[e.reason]}.`, 'warn');
           break;
         case 'LIFTED':
           this.movedSinceHook = true;
           break;
         case 'PLACED':
-          this.sound.clunk(e.impactSpeed > 0.5);
+          this.sound.clunk(Math.min(1, 0.3 + e.impactSpeed), e.impactSpeed > 0.8 ? 'Container lands hard, loud bang' : 'Container lands');
+          haptic(e.impactSpeed > 0.8 ? [60, 30, 60] : 25);
           this.radio('CMS', e.impactSpeed > 0.8 ? `Hard landing (${e.impactSpeed.toFixed(2)} m/s): container damage logged.` : 'Container landed. Unlock to release.', e.impactSpeed > 0.8 ? 'warn' : 'info');
           break;
         case 'COLLISION':
-          this.sound.clunk(true);
+          this.sound.clunk(Math.min(1, 0.4 + e.impactSpeed), 'Impact, steel on steel');
+          haptic([50, 30, 80]);
           this.radio('SPREADER', `Impact ${e.impactSpeed.toFixed(2)} m/s${e.hitContainerId ? ` against ${e.hitContainerId}` : e.hitStatic ? ' against ship structure' : ''}.${e.impactSpeed > 0.8 ? ' Damage logged.' : ''}`, 'warn');
           break;
         case 'PLACEMENT_REJECTED':
@@ -428,7 +531,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
           this.radio('CMS', `${at} Met office: ${WEATHER_FORECAST[e.weather!]}`, e.weather === 'STORM' || e.weather === 'FOG' ? 'warn' : 'info');
           break;
         case 'FLOODLIGHTS':
-          this.radio('CMS', e.on ? `${at} Terminal floodlights on.${this.operator.workLights ? '' : ' Switch on your work lights (L).'}` : `${at} Terminal floodlights off.`, 'info');
+          this.radio('CMS', e.on ? `${at} Terminal floodlights on.${this.operator.workLights ? '' : ` Switch on your work lights (${keyLabel(DEFAULT_KEY_BINDINGS.workLights[0] ?? 'KeyG')}).`}` : `${at} Terminal floodlights off.`, 'info');
           break;
         case 'PHASE':
           if (e.phase === 'SUNSET') this.radio('CMS', `${at} Sunset.`, 'info');
@@ -472,7 +575,13 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
 
   // --- Controls exposed to the UI -------------------------------------------
 
+  /** Camera modes this crane has (CCTV only when the cab upgrade fitted one). */
+  get cameraModes(): CameraMode[] {
+    return this.scene.hasCctv ? ['cab', 'orbit', 'side', 'cctv'] : ['cab', 'orbit', 'side'];
+  }
+
   setCameraMode(mode: CameraMode): void {
+    if (!this.cameraModes.includes(mode)) mode = 'cab';
     this.cameraMode = mode;
     if (this.orbit) this.orbit.enabled = mode === 'orbit';
   }
@@ -555,6 +664,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.sound.dispose();
     this.cleanup.forEach((c) => c());
     this.orbit?.dispose();
+    this.output?.dispose();
     this.renderer?.dispose();
     this.listeners.clear();
   }

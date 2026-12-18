@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { lampColor } from '../../engine/accessibility/accessibility';
 import { CabDisplays, type InstrumentData } from './CabDisplays';
 
 /**
@@ -63,6 +64,17 @@ const skyReflection = () => {
   return tex;
 };
 
+/** How the cab is built (spec §19.4: each crane model has a different operator cab). */
+export interface CabOptions {
+  /** classic: heavy frames, small panes, steel floor; modern: raked glazing and glass floor; panoramic: thin frames, more glass. */
+  style?: 'classic' | 'modern' | 'panoramic';
+  shellColor?: string;
+  trimColor?: string;
+  instrumentation?: 0 | 1 | 2 | 3;
+  /** Glass floor panel to look straight down at the spreader. */
+  floorWindow?: boolean;
+}
+
 export type LampId = 'landed' | 'locked' | 'unlocked' | 'aligned' | 'estop' | 'lights' | 'wipers' | 'horn';
 
 export interface CabControlsState {
@@ -74,7 +86,8 @@ export interface CabControlsState {
 
 export class OperatorCab {
   readonly group = new THREE.Group();
-  readonly displays = new CabDisplays();
+  readonly displays: CabDisplays;
+  readonly style: NonNullable<CabOptions['style']>;
   private readonly hoistStick = new THREE.Group();
   private readonly trolleyStick = new THREE.Group();
   private readonly wipers: THREE.Object3D[] = [];
@@ -98,10 +111,15 @@ export class OperatorCab {
   wipersOn = false;
   lightsOn = true;
 
-  constructor() {
+  constructor(options: CabOptions = {}) {
+    const style = options.style ?? 'modern';
+    this.style = style;
+    this.displays = new CabDisplays(options.instrumentation ?? 2);
+    const floorWindow = options.floorWindow ?? true;
+    const post = style === 'classic' ? 0.14 : style === 'panoramic' ? 0.06 : 0.09;
     const { length: w, height: h, width: d } = CAB_SIZE;
-    const frame = std(0x2b2f33, 0.45, 0.6);
-    const shell = std(0xe4e3dd, 0.65, 0.15);
+    const frame = std(style === 'classic' ? 0x3b3a34 : 0x2b2f33, 0.45, 0.6);
+    const shell = std(new THREE.Color(options.shellColor ?? '#e4e3dd').getHex(), 0.65, 0.15);
     const lining = std(0xc9ccce, 0.85, 0);
     const floorMat = std(0x3d4246, 0.8, 0.3);
     const glass = new THREE.MeshStandardMaterial({
@@ -129,15 +147,27 @@ export class OperatorCab {
     boxAt(this.group, [frontTopX - rearX - 0.1, 0.03, d - 0.1], [(frontTopX + rearX) / 2, roofY - 0.02, 0], lining);
     boxAt(this.group, [0.12, h, d], [rearX, 0, 0], shell);
     // Exterior trim stripe.
-    boxAt(this.group, [frontTopX - rearX + 0.12, 0.12, d + 0.12], [(frontTopX + rearX) / 2, roofY - 0.05, 0], std(0xc23b2a, 0.6, 0.3));
+    boxAt(this.group, [frontTopX - rearX + 0.12, 0.12, d + 0.12], [(frontTopX + rearX) / 2, roofY - 0.05, 0], std(new THREE.Color(options.trimColor ?? '#c23b2a').getHex(), 0.6, 0.3));
 
     // Floor: solid steel deck at the back, glass floor at the front.
-    const solidDepth = 1.05;
+    const solidDepth = style === 'panoramic' ? 0.75 : 1.05;
     boxAt(this.group, [solidDepth, 0.08, d], [rearX + solidDepth / 2, floorY, 0], floorMat);
     const glassLen = frontBottomX - (rearX + solidDepth);
-    const glassFloor = mesh(new THREE.BoxGeometry(glassLen, 0.03, d - 0.1), glass);
-    glassFloor.position.set(rearX + solidDepth + glassLen / 2, floorY, 0);
-    this.group.add(glassFloor);
+    if (floorWindow) {
+      const glassFloor = mesh(new THREE.BoxGeometry(glassLen, 0.03, d - 0.1), glass);
+      glassFloor.position.set(rearX + solidDepth + glassLen / 2, floorY, 0);
+      this.group.add(glassFloor);
+    } else {
+      // Old cab: chequer-plate floor with one small inspection pane by the operator's feet.
+      const pane = 0.55;
+      const fx = rearX + solidDepth + glassLen / 2;
+      boxAt(this.group, [glassLen, 0.08, (d - pane) / 2], [fx, floorY, -(d + pane) / 4], floorMat);
+      boxAt(this.group, [glassLen, 0.08, (d - pane) / 2], [fx, floorY, (d + pane) / 4], floorMat);
+      boxAt(this.group, [glassLen - pane, 0.08, pane], [fx + pane / 2, floorY, 0], floorMat);
+      const small = mesh(new THREE.BoxGeometry(pane, 0.03, pane), glass);
+      small.position.set(rearX + solidDepth + pane / 2, floorY, 0);
+      this.group.add(small);
+    }
     // Floor frame and kick rail around the glass floor.
     for (const z of [-d / 2 + 0.05, 0, d / 2 - 0.05]) boxAt(this.group, [glassLen, 0.07, 0.06], [rearX + solidDepth + glassLen / 2, floorY, z], frame);
     boxAt(this.group, [0.06, 0.07, d], [rearX + solidDepth, floorY, 0], frame);
@@ -146,13 +176,23 @@ export class OperatorCab {
     // Corner posts and window frames.
     const corners = [-d / 2, d / 2];
     for (const z of corners) {
-      barBetween(this.group, new THREE.Vector3(frontBottomX, floorY, z), new THREE.Vector3(frontTopX, roofY, z), 0.09, frame);
-      barBetween(this.group, new THREE.Vector3(rearX, floorY, z), new THREE.Vector3(rearX, roofY, z), 0.09, frame);
+      barBetween(this.group, new THREE.Vector3(frontBottomX, floorY, z), new THREE.Vector3(frontTopX, roofY, z), post, frame);
+      barBetween(this.group, new THREE.Vector3(rearX, floorY, z), new THREE.Vector3(rearX, roofY, z), post, frame);
+      if (style === 'classic') {
+        // Small-pane glazing: an extra transom and a mid post on each side.
+        barBetween(this.group, new THREE.Vector3(rearX, floorY + 1.65, z), new THREE.Vector3(frontBottomX + 0.2, floorY + 1.65, z), 0.06, frame);
+        barBetween(this.group, new THREE.Vector3((rearX + frontBottomX) / 2, floorY, z), new THREE.Vector3((rearX + frontBottomX) / 2, roofY, z), 0.08, frame);
+      }
       // Sill and header rails along each side.
       barBetween(this.group, new THREE.Vector3(rearX, floorY + 0.02, z), new THREE.Vector3(frontBottomX, floorY + 0.02, z), 0.08, frame);
       barBetween(this.group, new THREE.Vector3(rearX, roofY - 0.05, z), new THREE.Vector3(frontTopX, roofY - 0.05, z), 0.08, frame);
       // Side window mid rail.
       barBetween(this.group, new THREE.Vector3(rearX, floorY + 0.95, z), new THREE.Vector3(frontBottomX + 0.15, floorY + 0.95, z), 0.05, frame);
+    }
+    if (style === 'classic') {
+      // Divided windscreen: two more mullions and a transom.
+      for (const z of [-d / 4, d / 4]) barBetween(this.group, new THREE.Vector3(frontBottomX, floorY, z), new THREE.Vector3(frontTopX, roofY, z), 0.06, frame);
+      barBetween(this.group, new THREE.Vector3(frontBottomX + 0.16, floorY + 1.45, -d / 2), new THREE.Vector3(frontBottomX + 0.16, floorY + 1.45, d / 2), 0.06, frame);
     }
     // Front mullion and lower rail.
     barBetween(this.group, new THREE.Vector3(frontBottomX, floorY, 0), new THREE.Vector3(frontTopX, roofY, 0), 0.06, frame);
@@ -289,7 +329,7 @@ export class OperatorCab {
       { id: 'locked', color: 0x2ee86b, x: -0.08, zOff: -0.05 },
       { id: 'unlocked', color: 0xff3b2a, x: -0.08, zOff: 0.0 },
       { id: 'landed', color: 0xffb020, x: -0.08, zOff: 0.05 },
-      { id: 'aligned', color: 0x37a6ff, x: -0.02, zOff: 0.05 },
+      { id: 'aligned', color: 0x3aa0ff, x: -0.02, zOff: 0.05 },
       { color: 0x888888, x: -0.02, zOff: -0.05, kind: 'switch' },
       { color: 0x888888, x: -0.02, zOff: 0.0, kind: 'switch' },
     ]);
@@ -364,6 +404,16 @@ export class OperatorCab {
     this.group.add(this.interiorLight);
   }
 
+  /** Colour-blind-safe lamp colours (accessibility setting); the console's layout and labels are unchanged. */
+  setLampPalette(safe: boolean): void {
+    for (const role of ['locked', 'unlocked', 'landed', 'aligned'] as const) {
+      const lamp = this.lamps.get(role);
+      if (!lamp) continue;
+      lamp.on.setHex(lampColor(role, safe));
+      lamp.material.color.setHex(lampColor(role, safe));
+    }
+  }
+
   /** Mirror the operator's filtered commands on the physical joysticks and lamps. */
   updateControls(c: CabControlsState, dt: number): void {
     this.hoistStick.rotation.z = -c.hoist * 0.35;
@@ -371,7 +421,8 @@ export class OperatorCab {
     this.trolleyStick.rotation.x = c.trolleyX * 0.35;
     for (const [id, lamp] of this.lamps) {
       const on = c.lamps[id];
-      lamp.material.emissive.copy(on ? lamp.on : new THREE.Color(0x000000));
+      if (on) lamp.material.emissive.copy(lamp.on);
+      else lamp.material.emissive.setRGB(0, 0, 0);
       lamp.material.emissiveIntensity = on ? 1.6 : 0;
     }
     this.setLights(c.lamps.lights);

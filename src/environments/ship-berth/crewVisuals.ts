@@ -32,6 +32,9 @@ const limb = (w: number, len: number, d: number, material: THREE.Material, at: T
   return { pivot };
 };
 
+/** Blended pose channels: 5 rotations × xyz, plus body position y and z. */
+const POSE_SIZE = 5 * 3 + 2;
+
 /** One crew member: hi-vis coverall, helmet, jointed arms and legs. */
 export class CrewFigure {
   readonly group = new THREE.Group();
@@ -42,6 +45,10 @@ export class CrewFigure {
   private readonly armR: Limb;
   private readonly pole: THREE.Mesh;
   private time = Math.random() * 10;
+  /** Blended pose (see blendPose) and smoothed heading. */
+  private readonly pose = new Float32Array(POSE_SIZE);
+  private posed = false;
+  private heading = 0;
 
   constructor(readonly role: CrewMember['role']) {
     const vest = mat(HIVIS, 0.6, 0);
@@ -84,7 +91,12 @@ export class CrewFigure {
     const t = this.time;
     this.group.position.set(m.position.x, m.position.y, m.position.z);
     const signalling = m.role === 'SIGNALMAN' && m.signal !== 'NONE' && m.activity !== 'WALKING';
-    this.group.rotation.y = signalling ? towardCab : m.heading;
+    // Turn toward the new heading over a moment instead of snapping round.
+    const want = signalling ? towardCab : m.heading;
+    if (!this.posed) this.heading = want;
+    const turn = Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading));
+    this.heading += turn * (1 - Math.exp(-dt / 0.15));
+    this.group.rotation.y = this.heading;
     const [lL, lR, aL, aR] = [this.legL.pivot, this.legR.pivot, this.armL.pivot, this.armR.pivot];
     for (const p of [lL, lR, aL, aR]) p.rotation.set(0, 0, 0);
     this.body.rotation.set(0, 0, 0);
@@ -97,6 +109,10 @@ export class CrewFigure {
         lR.rotation.x = -0.5 * s;
         aL.rotation.x = -0.4 * s;
         aR.rotation.x = 0.4 * s;
+        // Weight shifts: the body rises over each planted foot and the shoulders counter-rotate.
+        this.body.position.y = 0.035 * Math.abs(Math.cos(m.gait));
+        this.body.rotation.y = 0.07 * s;
+        this.body.rotation.x = 0.04;
         break;
       }
       case 'CLIMBING': {
@@ -155,7 +171,36 @@ export class CrewFigure {
       default:
         aL.rotation.x = 0.05 * Math.sin(t * 1.3);
         aR.rotation.x = -0.05 * Math.sin(t * 1.3);
+        // Idle breathing.
+        this.body.position.y = 0.008 * Math.sin(t * 1.6);
     }
+    this.blendPose(dt, m.activity === 'WALKING');
+  }
+
+  /**
+   * The switch above writes the target pose for the current activity. Ease
+   * from the previous pose toward it, so a lasher straightens up from a
+   * turnbuckle and raises an arm to signal rather than teleporting between
+   * poses. The walk cycle itself blends fast so it keeps its rhythm.
+   */
+  private blendPose(dt: number, walking: boolean): void {
+    const parts = [this.legL.pivot.rotation, this.legR.pivot.rotation, this.armL.pivot.rotation, this.armR.pivot.rotation, this.body.rotation];
+    const p = this.pose;
+    const k = this.posed ? 1 - Math.exp(-dt / (walking ? 0.05 : 0.18)) : 1;
+    let i = 0;
+    for (const r of parts) {
+      for (const axis of ['x', 'y', 'z'] as const) {
+        p[i] += (r[axis] - p[i]) * k;
+        r[axis] = p[i];
+        i++;
+      }
+    }
+    for (const axis of ['y', 'z'] as const) {
+      p[i] += (this.body.position[axis] - p[i]) * k;
+      this.body.position[axis] = p[i];
+      i++;
+    }
+    this.posed = true;
   }
 
   /** Standard crane hand signals (spec §8.3), right arm leading. */

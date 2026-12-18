@@ -10,6 +10,26 @@ import type { TurnaroundReport } from '../../gameplay/cargo/TurnaroundReport';
 import type { BerthScenario } from './scenarios';
 import type { CrewMember, CrewSignal } from '../../gameplay/crew/GroundCrewSystem';
 import { DEFAULT_CONDITIONS, type ShiftConditions } from '../shared/conditions';
+import { CareerSession, type ShiftSetup } from '../../gameplay/career/CareerSession';
+import type { CareerSystem } from '../../gameplay/career/CareerSystem';
+import type { SaveSystem } from '../../gameplay/career/SaveSystem';
+import type { LedgerEntry, LedgerTotals } from '../../gameplay/career/ShiftLedger';
+
+/** A shift worked for the career (pay is banked and saved); absent for practice. */
+export interface CareerShift {
+  career: CareerSystem;
+  saves: SaveSystem | null;
+  setup: ShiftSetup;
+}
+
+export interface PaySnapshot {
+  totals: LedgerTotals;
+  /** Newest first. */
+  recent: LedgerEntry[];
+  entries: LedgerEntry[];
+  balance: number;
+  version: number;
+}
 
 /** Port-call state for the berth UI (read alongside the telemetry snapshot). */
 export interface CrewRow {
@@ -44,6 +64,8 @@ export interface BerthSnapshot {
   /** Turnaround verification and statistics once the call is complete. */
   report: TurnaroundReport | null;
   safety: { violations: number; warnings: number; fines: number; last: string | null };
+  /** Shift pay (career shifts only). */
+  pay: PaySnapshot | null;
 }
 
 /**
@@ -53,8 +75,9 @@ export interface BerthSnapshot {
  */
 export class BerthRuntime extends CraneRuntime<BerthScene> {
   readonly ops: ShipOperations;
+  readonly session: CareerSession | null;
 
-  constructor(craneConfig: CraneConfig, readonly scenario: BerthScenario, conditions: ShiftConditions = DEFAULT_CONDITIONS) {
+  constructor(craneConfig: CraneConfig, readonly scenario: BerthScenario, conditions: ShiftConditions = DEFAULT_CONDITIONS, careerShift: CareerShift | null = null) {
     const vessel = getVesselClass(scenario.vesselClassId);
     const plan = generatePortCall(vessel, new VesselGeometry(vessel, BERTH_PLACEMENT), {
       ...scenario.options,
@@ -81,6 +104,7 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     this.ops = ops;
     ops.craneZ = startZ;
     ops.bindCrane(sim);
+    this.session = careerShift ? new CareerSession(careerShift.career, ops, careerShift.setup, careerShift.saves, () => sim.environment.state.timeOfDay) : null;
     this.radio('CMS', `${plan.identity.name} alongside. ${ops.manifest.summary().toDischarge} to discharge, ${plan.loadSequence.length} to load.`, 'info');
     for (const e of ops.drainEvents()) this.radio(e.from ?? 'CMS', e.text, e.level);
   }
@@ -92,6 +116,15 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     if (job.containerId) this.sim.setFocus(job.containerId);
     const target = job.targetSlot && job.containerId ? this.targetMarker(job) : this.truckMarker(job);
     this.scene.setJobMarkers(job.kind === 'NONE' || job.kind === 'HATCH' ? null : job.containerId, target);
+    // Quay traffic: engine noise by distance from the cab.
+    const st = this.sim.state;
+    const cabX = st.trolley.position;
+    const cabZ = st.gantry.position;
+    const cabY = this.sim.config.structure.suspensionHeight;
+    this.sound.setTrucks(
+      this.ops.trucks.active().map((t) => ({ distance: Math.hypot(t.x - cabX, cabY, t.z - cabZ), speed: t.speed })),
+      this.silent,
+    );
   }
 
   /** Ghost on the chassis of the truck waiting for the box in the spreader. */
@@ -122,7 +155,13 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
       cargoAssignment: job.to ?? job.status,
       crewClearance: this.ops.crewClearance(job.containerId),
       containersHandled: this.ops.manifest.summary().completedTransfers,
+      earnings: this.session ? this.session.ledger.totals.net : null,
     };
+  }
+
+  override dispose(): void {
+    this.session?.dispose();
+    super.dispose();
   }
 
   berthSnapshot(): BerthSnapshot {
@@ -142,6 +181,9 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
       trucks: this.ops.trucks.active().map((t) => ({ id: t.id, plate: t.plate, lane: t.lane, mission: t.mission, cargo: t.cargoId, status: this.ops.trucks.status(t) })),
       crew: this.ops.crew.members.map((m) => ({ id: m.id, name: m.name, role: m.role, activity: m.activity, task: m.order?.label ?? null, waitingFor: m.waitingFor })),
       safety: { violations: safety.count(), warnings: safety.warnings, fines: safety.totalPenalties, last: last ? last.text : null },
+      pay: this.session
+        ? { totals: { ...this.session.ledger.totals }, recent: this.session.recent.slice(0, 4), entries: this.session.ledger.entries, balance: this.session.career.balance, version: this.session.ledger.version }
+        : null,
     };
   }
 }

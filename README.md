@@ -16,6 +16,16 @@ npm run build
 
 Add `?renderer=webgl` to the URL to force the WebGL 2 backend (default picks WebGPU when available). `?start=berth` (optionally with `&call=short|feeder|regional`) or `?start=sandbox` skips the main menu; `?debug` exposes the runtime as `window.__pcs`. `&time=dawn|morning|afternoon|dusk|night|<hour>` and `&weather=dynamic|clear|overcast|rain|fog|storm` set the shift's start time and weather.
 
+## Career and progression (Stage 8)
+
+- **Start Shift** works a port call for your career (a new career begins on the Gen 1 legacy mechanical crane); **Continue Career** brings the next ship alongside at the hour you left. **Crane Upgrades** is the workshop, **Career Statistics** shows the lifetime record and exports, imports or resets the save.
+- `ShipOperations` emits work records (`ops.onRecord`): each finished move with how far off target it first touched down, its landing speed and any contacts; damage, collisions, overload trips, safety violations and the completed call. `ShiftLedger` (src/gameplay/career) prices them: pay by size, weight and hold work, accuracy and gentle-handling bonuses, a completion bonus (more for a clean call), a productivity bonus that never deducts (there is no time pressure), and charges for damage, drops, collisions, overloads and fines. `CareerSession` banks every entry into the career and saves straight away.
+- `CraneCatalogue` turns a crane model plus its fitted upgrades into the `CraneConfig` the physics runs. Upgrades change real parameters (drive force, response, speed and braking, service-brake force, hoist speeds, rope stiffness and damping, safe working load, twistlock time, spreader sizes and flippers, anti-sway level, cab instruments, floodlight intensity) and each moves toward the model's structural limit, never past it, so an upgraded old crane is never a newer one. Where the hoist and the ropes both rate the safe working load, the weaker decides. Anti-sway is capped by what each model's drives can carry.
+- Each model looks and feels different: riveted lattice boom and classic small-pane cab with analogue dials and lamps (Gen 1), digital readouts, the CMS terminal with a live sway trace, panoramic cabs and a trolley CCTV camera (camera mode **CCTV**) on the newer cranes, and paint schemes per model.
+- `SaveSystem` stores a versioned JSON save in localStorage (`pcs.career.v1`), checks and clamps every field on load, keeps an unreadable save aside instead of overwriting it, migrates the pre-release format and supports export/import as text.
+- Balancing lives in src/gameplay/data/career.json (models, prices, limits, upgrade tiers) and economy.json (pay and penalties). Test M (src/tests/career.test.ts) covers pricing, upgrades within limits, the physical differences between cranes, anti-sway progression, purchases, statistics, saves and a full career shift.
+- URL quick starts (`?start=berth&call=…`) are practice shifts with no pay; add `&career` to work them for the saved career, or `&crane=gen1` to pick a practice crane. `?start=workshop` and `?start=stats` open the career screens.
+
 ## Environment (Stage 7)
 
 - `EnvironmentSystem` (src/gameplay/environment) steps inside the fixed physics step from a seeded generator: a shift clock (12 game seconds per second by default, no countdown), solar position for the port's latitude (sea to the east), natural light in lux, dynamic weather (clear, overcast, rain, fog, storm) that blends over game minutes and sets the wind field, wetness, harbour chop and lightning.
@@ -26,7 +36,7 @@ Add `?renderer=webgl` to the URL to force the WebGL 2 backend (default picks Web
 
 ## Ship berth (Stage 3)
 
-Main menu → **Start Shift** picks a port call and a crane generation, then puts you in the cab over a container ship at Port Arden, berth 2.
+Main menu → **Start Shift** picks a port call and one of your cranes, then puts you in the cab over a container ship at Port Arden, berth 2.
 
 - **The ship.** A generated vessel (coastal feeder or regional carrier, `src/gameplay/data/vessels.json`) with 40 ft bays, rows and tiers numbered like a real bay plan (bays 01/02/03 from the bow, rows 00/odd starboard/even port, tiers 02… in the hold and 82… on deck), holds under hatch covers, lashing bridges, forecastle and aft accommodation. Every hull surface the spreader can hit is a contact box.
 - **Cargo.** Nine ISO container types (20/40 ft standard, 40 ft high cube, reefers, open tops, tanks, flat racks) with ISO 6346 IDs and check digits, fictional lines, weights, destinations, cargo class and condition. Arrival stowage is generated for the ship's rotation so each port's cargo comes off without restows.

@@ -8,27 +8,36 @@ interface Entry {
   disabled?: boolean;
   onSelect?: () => void;
   dev?: boolean;
+  primary?: boolean;
 }
 
 export interface MainMenuProps {
   onStartShift: () => void;
+  /** Null when there is no saved career to continue. */
+  onContinue: (() => void) | null;
+  continueHint?: string;
+  onUpgrades: () => void;
+  onStats: () => void;
   onSandbox: () => void;
   onSettings: () => void;
   onControls: () => void;
+  /** e.g. "12,400 cr · Gen 1 Legacy Mechanical" */
+  careerLine?: string | null;
 }
 
-export function MainMenu({ onStartShift, onSandbox, onSettings, onControls }: MainMenuProps) {
+export function MainMenu({ onStartShift, onContinue, continueHint, onUpgrades, onStats, onSandbox, onSettings, onControls, careerLine }: MainMenuProps) {
   const list = useRef<HTMLDivElement>(null);
   useMenuNav(list);
   const entries: Entry[] = [
-    { label: 'Start Shift', hint: 'Work a container ship at the berth', badge: 'Stage 3', onSelect: onStartShift },
-    { label: 'Continue Career', hint: 'Resume your progress', badge: 'Stage 8', disabled: true },
-    { label: 'Crane Upgrades', hint: 'Cabs, spreaders, anti-sway', badge: 'Stage 8', disabled: true },
-    { label: 'Career Statistics', hint: 'Containers, earnings, safety', badge: 'Stage 8', disabled: true },
+    { label: 'Start Shift', hint: careerLine ? 'Choose a port call, crane and conditions' : 'Begin your career on an old mechanical crane', onSelect: onStartShift, primary: !onContinue },
+    { label: 'Continue Career', hint: onContinue ? continueHint : 'No saved career yet', disabled: !onContinue, onSelect: onContinue ?? undefined, primary: !!onContinue },
+    { label: 'Crane Upgrades', hint: 'Motors, brakes, ropes, spreader, anti-sway, new cranes', onSelect: onUpgrades },
+    { label: 'Career Statistics', hint: 'Containers, earnings, safety, saves', onSelect: onStats },
     { label: 'Settings', hint: 'Graphics quality, audio', onSelect: onSettings },
     { label: 'Controls', hint: 'Key bindings and touch', onSelect: onControls },
     { label: 'Physics Sandbox', hint: 'Development environment', badge: 'DEV', onSelect: onSandbox, dev: true },
   ];
+  const focus = onContinue ? 'Continue Career' : 'Start Shift';
   return (
     <main className="menu-main screen-in">
       <header className="menu-title">
@@ -37,6 +46,7 @@ export function MainMenu({ onStartShift, onSandbox, onSettings, onControls }: Ma
           Port Crane <em>Simulator</em>
         </h1>
         <div className="menu-rule" />
+        {careerLine && <p className="menu-career">{careerLine}</p>}
       </header>
       <nav className="menu-list" ref={list} aria-label="Main menu">
         {entries.map((e) => (
@@ -46,7 +56,7 @@ export function MainMenu({ onStartShift, onSandbox, onSettings, onControls }: Ma
             disabled={e.disabled}
             aria-disabled={e.disabled}
             onClick={e.onSelect}
-            data-autofocus={e.label === 'Start Shift' ? '' : undefined}
+            data-autofocus={e.label === focus ? '' : undefined}
           >
             <span className="menu-item-label">{e.label}</span>
             <span className="menu-item-hint">{e.hint}</span>
@@ -54,7 +64,7 @@ export function MainMenu({ onStartShift, onSandbox, onSettings, onControls }: Ma
           </button>
         ))}
       </nav>
-      <footer className="menu-footer">v0.3 · Stage 3 build · WebGPU / WebGL2</footer>
+      <footer className="menu-footer">v0.8 · Stage 8 build · WebGPU / WebGL2</footer>
     </main>
   );
 }

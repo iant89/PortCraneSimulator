@@ -516,7 +516,8 @@ button {
   font-family: var(--mono);
   font-size: 11px;
   pointer-events: none;
-  z-index: 5;
+  /* Above the job card (6): the radio is the one asked for, or a fresh call. */
+  z-index: 7;
 }
 .radio-head {
   color: var(--muted);
@@ -687,13 +688,19 @@ button {
     top: 46px;
     bottom: auto;
   }
-  .radio-log {
-    display: none;
-  }
+  /* Phones: the RADIO switch opens the log as a pop-up showing the last three calls. */
+  .radio-log,
   .radio-toast {
     top: auto;
     bottom: calc(250px + env(safe-area-inset-bottom, 0px));
     width: calc(100vw - 24px);
+    min-width: 0;
+  }
+  .radio-log .radio-line:nth-last-child(n + 4) {
+    display: none;
+  }
+  .radio-log {
+    background: rgb(8, 12, 14);
   }
   .cab-switches {
     top: 96px;
@@ -778,9 +785,13 @@ button {
     font-size: 9px;
     padding: 2px 6px;
   }
-  .radio-toast {
+  /* Landscape phones: the radio opens in the job card's place (centred under the HUD), over it. */
+  .radio-log,
+  .radio-toast,
+  .berth .radio-log,
+  .berth .radio-toast {
     bottom: auto;
-    top: 84px;
+    top: calc(82px + env(safe-area-inset-top, 0px));
     width: min(420px, 60vw);
   }
   .spreader-indicator .target {
@@ -1617,7 +1628,8 @@ button {
     font-size: 11px;
     padding: 5px 8px;
   }
-  .berth .radio-toast {
+  .berth .radio-toast,
+  .berth .radio-log {
     bottom: calc(300px + env(safe-area-inset-bottom, 0px));
   }
   /* Manifest becomes a sheet over the scene; joysticks stay usable below it. */
@@ -1637,6 +1649,19 @@ button {
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
+  /* After the phone rule above, so the radio sits over the job card instead of being squeezed behind it. */
+  .berth .radio-log,
+  .berth .radio-toast {
+    top: calc(82px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+  }
+  /* One line per call so the pop-up stays clear of the spreader lamps. */
+  .radio-log .radio-line,
+  .radio-toast {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .job-card {
     top: calc(82px + env(safe-area-inset-top, 0px));
     bottom: auto;
@@ -2541,5 +2566,19 @@ button {
   }
   .row > span:first-child {
     width: 130px;
+  }
+}
+
+/* Portrait phones: the radio sits under the HUD, left of the cab switches, clear of the job card. */
+@media (max-width: 500px) and (orientation: portrait) {
+  .radio-log,
+  .radio-toast,
+  .berth .radio-log,
+  .berth .radio-toast {
+    top: calc(152px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    transform: none;
+    width: calc(100vw - 104px);
   }
 }

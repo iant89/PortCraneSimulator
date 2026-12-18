@@ -415,3 +415,141 @@ describe('Test M6: a career shift at the berth', { timeout: 900000 }, () => {
     expect(getCranePreset(GEN3).lighting).toBeUndefined();
   });
 });
+
+describe('Test M7: a half-finished call is saved and resumed', { timeout: 900000 }, () => {
+  const SHORT = { seed: 21, importShare: 0.04, exports: 4, hatchWorkBays: 0 } as const;
+  const setupFor = (career: CareerSystem, storage: MemoryStorage, resume: ReturnType<SaveSystem['load']> extends infer F ? (F extends { shift: infer S } ? S : null) : null = null) => {
+    const saves = new SaveSystem(storage);
+    const crane = career.craneConfig();
+    const vessel = getVesselClass('coastal-feeder');
+    const maxGrossMass = resume?.maxGrossMass ?? Math.min(30000, crane.hoist.ratedCapacity);
+    const plan = generatePortCall(vessel, new VesselGeometry(vessel, BERTH_PLACEMENT), { ...SHORT, maxGrossMass });
+    const ops = new ShipOperations(plan, crane, FAST_CREW, FAST_TRUCKS, resume?.progress ?? null);
+    const [g0, g1] = ops.gantryRange();
+    crane.gantry.travelMin = g0;
+    crane.gantry.travelMax = g1;
+    const sim = new CraneSimulation({ crane, world: ops.world, initialTrolleyPosition: 5, initialGantryPosition: 0, initialCableLength: 24 });
+    ops.bindCrane(sim);
+    const session = new CareerSession(career, ops, { scenarioId: 'short', seed: SHORT.seed, craneId: GEN3, startHour: 8, weather: 'CLEAR', maxGrossMass }, saves, null, resume ?? null);
+    return { saves, ops, sim, session };
+  };
+
+  it('picks the same ship up where it was left, pays nothing twice and finishes the call', () => {
+    const storage = new MemoryStorage();
+    const career = new CareerSystem();
+    career.state.balance = 1_000_000;
+    career.buyCrane(GEN3);
+
+    // First sitting: discharge everything and load one export, then quit.
+    const first = setupFor(career, storage);
+    const pilot = new PortCallPilot(first.ops, first.sim);
+    const start = first.sim.state.time;
+    while (!(first.ops.phase === 'LOAD' && pilot.log.loaded.length >= 1) && first.sim.state.time - start < 4 * 3600) {
+      expect(pilot.log.stalls).toEqual([]);
+      if (!pilot.step()) pilot.op.wait(1);
+    }
+    expect(pilot.log.loaded.length).toBeGreaterThanOrEqual(1);
+    first.session.dispose();
+    const before = first.ops.manifest.summary();
+    const paidBefore = first.session.ledger.totals.net;
+    const balanceBefore = career.balance;
+    const shiftsBefore = career.state.stats.shifts;
+
+    // The save holds the call's progress.
+    const shift = first.saves.load()!.shift!;
+    expect(shift.complete).toBe(false);
+    expect(shift.progress!.discharged.map((d) => d.id).sort()).toEqual([...pilot.log.discharged].sort());
+    expect(shift.progress!.loaded.map((l) => l.id)).toEqual(expect.arrayContaining(pilot.log.loaded));
+    // ...and survives a round trip through text.
+    const reread = parseSave(JSON.stringify(first.saves.load()))!.shift!;
+    expect(reread.progress).toEqual(shift.progress);
+
+    // Second sitting: the same ship with the same cargo left to work.
+    const second = setupFor(career, storage, reread);
+    expect(second.ops.resumeRejected).toBeNull();
+    expect(second.ops.resumed).toBe(true);
+    expect(second.ops.phase).toBe('LOAD');
+    // An export still being lashed when the operator quit comes back secured.
+    const loadedNow = pilot.log.loaded.length;
+    expect(second.ops.manifest.summary()).toMatchObject({ discharged: before.discharged, loaded: loadedNow, toLoad: before.toLoad + before.loaded - loadedNow, toDischarge: 0 });
+    for (const id of pilot.log.discharged) expect(second.ops.world.get(id)).toBeUndefined();
+    for (const id of pilot.log.loaded) {
+      const e = second.ops.manifest.get(id)!;
+      expect(e.lifecycle.state).toBe('FULLY_SECURED');
+      expect(e.slot).toEqual(e.assignedSlot);
+      expect(second.ops.lashing.isSecured(id)).toBe(true);
+      const c = second.ops.world.get(id)!;
+      const want = second.ops.stowage.centreOf(e.slot!, e.container.type);
+      expect(c.position.y).toBeCloseTo(want.y, 3);
+    }
+    // Same shift: no new shift on the record, the pay slip carries on.
+    expect(career.state.stats.shifts).toBe(shiftsBefore);
+    expect(second.session.ledger.totals.net).toBe(paidBefore);
+    expect(second.session.ledger.totals.moves).toBe(pilot.log.moves);
+
+    const pilot2 = new PortCallPilot(second.ops, second.sim);
+    expect(pilot2.run()).toBe(true);
+    second.session.dispose();
+    const report = second.ops.report!;
+    expect(report.ok, JSON.stringify(report.checks.filter((c) => !c.ok))).toBe(true);
+    expect(report.stats.discharged + report.stats.loaded).toBe(pilot.log.moves + pilot2.log.moves);
+    // Every move paid exactly once across both sittings.
+    expect(second.session.ledger.totals.moves).toBe(pilot.log.moves + pilot2.log.moves);
+    expect(career.balance).toBe(balanceBefore + second.session.ledger.totals.net - paidBefore);
+    expect(career.state.stats.turnarounds).toBe(1);
+    expect(second.saves.load()!.shift!.complete).toBe(true);
+  });
+
+  it('resumes in the middle of hold work: covers start closed and the crew reopens them', () => {
+    const FEEDER = { seed: 7, importShare: 0.12, exports: 10, hatchWorkBays: 1 };
+    const vessel = getVesselClass('coastal-feeder');
+    const build = (progress: ShipOperations['progress'] extends () => infer P ? P | null : null) => {
+      const crane = getCranePreset(GEN3);
+      const plan = generatePortCall(vessel, new VesselGeometry(vessel, BERTH_PLACEMENT), { ...FEEDER, maxGrossMass: 30000 });
+      const ops = new ShipOperations(plan, crane, FAST_CREW, FAST_TRUCKS, progress);
+      const [g0, g1] = ops.gantryRange();
+      crane.gantry.travelMin = g0;
+      crane.gantry.travelMax = g1;
+      const sim = new CraneSimulation({ crane, world: ops.world, initialTrolleyPosition: 5, initialGantryPosition: 0, initialCableLength: 24 });
+      ops.bindCrane(sim);
+      return { ops, sim };
+    };
+    const first = build(null);
+    const pilot = new PortCallPilot(first.ops, first.sim);
+    const holdDone = () => pilot.log.discharged.some((id) => first.ops.manifest.get(id)!.arrivalSlot!.zone === 'HOLD');
+    const t0 = first.sim.state.time;
+    while (!holdDone() && first.sim.state.time - t0 < 6 * 3600) {
+      expect(pilot.log.stalls).toEqual([]);
+      if (!pilot.step()) pilot.op.wait(1);
+    }
+    expect(holdDone()).toBe(true);
+    const progress = JSON.parse(JSON.stringify(first.ops.progress()));
+
+    const second = build(progress);
+    expect(second.ops.resumeRejected).toBeNull();
+    const bays = [...Array(vessel.bays).keys()];
+    expect(bays.every((b) => second.ops.hatches.condition(b) === 'CLOSED_CLEATED')).toBe(true);
+    const pilot2 = new PortCallPilot(second.ops, second.sim);
+    expect(pilot2.run(), JSON.stringify(pilot2.log.stalls)).toBe(true);
+    expect(second.ops.report!.ok, JSON.stringify(second.ops.report!.checks.filter((c) => !c.ok))).toBe(true);
+    expect(new Set([...pilot.log.discharged, ...pilot2.log.discharged]).size).toBe(pilot.log.discharged.length + pilot2.log.discharged.length);
+    expect(second.ops.report!.stats.discharged + second.ops.report!.stats.loaded).toBe(second.ops.manifest.all().filter((e) => (e.direction === 'IMPORT' || e.direction === 'EXPORT') && !second.ops.skipped.has(e.container.containerId)).length);
+  });
+
+  it('starts the call from the beginning when a checkpoint does not fit the ship', () => {
+    const vessel = getVesselClass('coastal-feeder');
+    const plan = generatePortCall(vessel, new VesselGeometry(vessel, BERTH_PLACEMENT), SHORT);
+    const bogus = { time: 10, timeline: { startedAt: 0, dischargeDoneAt: null, loadDoneAt: null }, counters: { crewOrders: 0, hatchCycles: 0, collisions: 0 }, discharged: [{ id: 'ZZZU 000000-0', at: 5, quay: null }], loaded: [], damage: [], violations: [] };
+    const ops = new ShipOperations(plan, getCranePreset(GEN3), FAST_CREW, FAST_TRUCKS, bogus);
+    expect(ops.resumed).toBe(false);
+    expect(ops.resumeRejected).toMatch(/ZZZU/);
+    expect(ops.manifest.summary().discharged).toBe(0);
+
+    // Discharging a box from under another one is not a valid checkpoint either.
+    const bottom = ops.manifest.all().find((e) => e.direction === 'IMPORT' && ops.deps.dischargeBlockers(e.container.containerId).some((b) => b.kind === 'CONTAINER'));
+    if (bottom) {
+      const again = new ShipOperations(plan, getCranePreset(GEN3), FAST_CREW, FAST_TRUCKS, { ...bogus, discharged: [{ id: bottom.container.containerId, at: 5, quay: null }] });
+      expect(again.resumed).toBe(false);
+    }
+  });
+});

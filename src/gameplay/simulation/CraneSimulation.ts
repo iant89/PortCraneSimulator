@@ -552,7 +552,8 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     if (this.attachedId) return;
     const s = this.load.state;
     const bottom = s.position.y - this.load.properties.dimensions.height / 2;
-    const below = this.world.containerBelow(this.spreaderFootprint(s.position, s.yaw, DEFAULT_TELESCOPE), bottom, null);
+    // Preselect from the box right under the spreader's centre, so a 20 ft box beside a taller neighbour still gets the 20 ft setting.
+    const below = this.world.containerUnderPoint(s.position, bottom, null) ?? this.world.containerBelow(this.spreaderFootprint(s.position, s.yaw, DEFAULT_TELESCOPE), bottom, null);
     if (below && this.config.spreader.compatibleSizes.includes(below.instance.type.size)) this.telescopeTarget = below.instance.type.dimensions.length;
     // Telescoping only while clear of the roof: the end beams cannot slide while seated.
     if (this.spreaderLength === this.telescopeTarget || s.contact === 'GROUNDED') return;

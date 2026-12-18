@@ -1,0 +1,65 @@
+{
+  "$comment": "Quay trucks (spec §13, Stage 5). SI units: m, s, m/s, m/s², rad. Balancing only; no physics code changes needed.",
+  "tractor": {
+    "$comment": "Terminal tractor unit. Reference point is the drive (rear) axle.",
+    "wheelbase": 3.9,
+    "frontOverhang": 1.5,
+    "rearOverhang": 1.0,
+    "width": 2.5,
+    "cabHeight": 3.7,
+    "chassisHeight": 1.25,
+    "fifthWheelAhead": 0.35,
+    "wheelRadius": 0.52,
+    "maxSteer": 0.6,
+    "steerRate": 0.7
+  },
+  "trailer": {
+    "$comment": "40 ft skeletal chassis: takes one 20, 40 or 45 ft box on its corner cones.",
+    "length": 12.5,
+    "width": 2.5,
+    "deckHeight": 1.45,
+    "kingpinFromFront": 0.9,
+    "kingpinToAxle": 9.6,
+    "wheelRadius": 0.48
+  },
+  "drive": {
+    "roadSpeed": 8.3,
+    "laneSpeed": 5.0,
+    "approachSpeed": 1.2,
+    "acceleration": 1.1,
+    "braking": 1.4,
+    "maxBraking": 4.5,
+    "lateralAccel": 1.4,
+    "lookahead": 5,
+    "lookaheadGain": 0.6,
+    "followGap": 5,
+    "stopTolerance": 0.04
+  },
+  "route": {
+    "$comment": "Distances along the berth (z) relative to the truck's spot under the crane.",
+    "roadX": -26,
+    "spawnBack": 150,
+    "laneInStart": 115,
+    "laneInEnd": 72,
+    "laneOutStart": 55,
+    "laneOutEnd": 92,
+    "despawnAhead": 200
+  },
+  "quay": {
+    "$comment": "Lanes are numbered 1..laneCount from landside between the crane legs.",
+    "laneMinX": -2.6,
+    "laneMaxX": 12.6,
+    "laneCount": 5,
+    "serviceLanes": [3, 2, 4],
+    "dischargeTrucks": 2,
+    "exportTrucksAhead": 1,
+    "spawnHeadway": 5
+  },
+  "driver": {
+    "$comment": "Driver work at the crane: lock the chassis twistlocks on a discharged box, unlock them on an export.",
+    "secureTime": 8,
+    "unlockTime": 6,
+    "clearHeight": 1.5,
+    "clearMargin": 1.0
+  }
+}

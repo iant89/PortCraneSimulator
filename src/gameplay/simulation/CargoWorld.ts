@@ -12,7 +12,7 @@ import type { ContainerLifecycle, PhysicalLocation } from '../cargo/ContainerLif
  * seating cones, manifest updates) plug in through `CargoWorldRules`.
  */
 
-export type StaticKind = 'QUAY' | 'HULL' | 'HATCH' | 'SUPERSTRUCTURE' | 'BULKHEAD' | 'FLOOR';
+export type StaticKind = 'QUAY' | 'HULL' | 'HATCH' | 'SUPERSTRUCTURE' | 'BULKHEAD' | 'FLOOR' | 'TRUCK';
 
 export interface StaticBox {
   id: string;
@@ -71,6 +71,9 @@ export interface PlacementGuide {
   /** Yaw error and its allowed limit, degrees (+ = counter-clockwise from above). */
   yawErrorDeg: number;
   yawLimitDeg: number;
+  /** Along-target offset (z, gantry direction) and its tolerance, m, for targets with ends (a chassis). */
+  offsetZ?: number;
+  zLimit?: number;
 }
 
 export const ANYWHERE: PlacementVerdict = { ok: true, reason: null, location: 'GROUND', label: null };
@@ -223,6 +226,15 @@ export class CargoWorld {
     }
   }
 
+  /** Remove a static box (a truck that has left the berth). */
+  removeStatic(id: string): void {
+    const i = this.statics.findIndex((s) => s.id === id);
+    if (i >= 0) {
+      this.statics.splice(i, 1);
+      this.version++;
+    }
+  }
+
   addContainer(c: WorldContainer): void {
     this.containers.set(c.instance.containerId, c);
     this.version++;
@@ -305,6 +317,21 @@ export class CargoWorld {
         bestTop = Math.max(top, bestTop);
         bestDist = dist;
       }
+    }
+    return best;
+  }
+
+  /** The highest resting container whose roof is directly under a point (the spreader's centre), at or below `bottom`. */
+  containerUnderPoint(p: { x: number; z: number }, bottom: number, excludeId: string | null): WorldContainer | null {
+    let best: WorldContainer | null = null;
+    let bestTop = -Infinity;
+    for (const c of this.containers.values()) {
+      if (c.attached || c.instance.containerId === excludeId) continue;
+      const top = c.position.y + c.instance.type.dimensions.height / 2;
+      if (top > bottom + LANDING_TOLERANCE || top <= bestTop) continue;
+      if (pointFootprintDistance(p, footprintOf(c.position, c.yaw, c.instance.type.dimensions)) > 0) continue;
+      best = c;
+      bestTop = top;
     }
     return best;
   }

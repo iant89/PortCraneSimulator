@@ -1,3 +1,4 @@
+import type { TruckOverrides } from '../gameplay/trucks/TruckConfig';
 import type { GroundCrewOverrides } from '../gameplay/crew/GroundCrewConfig';
 import { CraneSimulation, interpolateCraneRenderState, type CraneSimulationOptions } from '../gameplay/simulation/CraneSimulation';
 import { SimulationRunner } from '../engine/simulation/SimulationRunner';
@@ -71,4 +72,11 @@ export const FAST_CREW: GroundCrewOverrides = {
   crew: { walkSpeed: 5, climbSpeed: 2.5, inspectTime: 0.3, confirmTime: 0.2, signalTime: 0.2 },
   work: { turnbuckleSlacken: 0.3, rodRemove: 0.3, twistlockUnlock: 0.3, rodFit: 0.3, turnbuckleTighten: 0.3, twistlockLock: 0.3, cleatRelease: 0.3, cleatFit: 0.3 },
   hatch: { maxRate: 0.8, acceleration: 2 },
+};
+
+/** Brisk quay trucks for tests: same routes and procedures, quicker driving and driver work. */
+export const FAST_TRUCKS: TruckOverrides = {
+  drive: { roadSpeed: 14, laneSpeed: 9, acceleration: 3, braking: 3, lateralAccel: 4 },
+  driver: { secureTime: 1, unlockTime: 1 },
+  quay: { spawnHeadway: 1 },
 };

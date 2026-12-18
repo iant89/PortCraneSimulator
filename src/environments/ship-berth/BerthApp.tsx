@@ -11,6 +11,7 @@ import { OperatorControls } from '../../ui/components/OperatorControls';
 import { ManifestPanel } from '../../ui/components/ManifestPanel';
 import { CrewPanel, SignalBadge } from '../../ui/components/CrewPanel';
 import { MenuBackground } from '../../ui/menu/MenuBackground';
+import { TurnaroundPanel } from '../../ui/components/TurnaroundPanel';
 
 const rendererPreference = (): RendererPreference => {
   const p = new URLSearchParams(window.location.search).get('renderer');
@@ -30,8 +31,14 @@ export function BerthApp(props: BerthAppProps) {
   const quick = BERTH_SCENARIOS.find((s) => s.id === params.get('call'));
   const [setup, setSetup] = useState<{ scenario: BerthScenario; craneId: string } | null>(quick ? { scenario: quick, craneId: CRANE_PRESETS[2].id } : null);
   if (!setup) return <BerthSetup onStart={(scenario, craneId) => setSetup({ scenario, craneId })} onBack={props.onExit} />;
-  return <BerthShift {...props} scenario={setup.scenario} craneId={setup.craneId} />;
+  return <BerthShift key={`${setup.scenario.id}-${setup.scenario.options.seed}`} {...props} scenario={setup.scenario} craneId={setup.craneId} onNextVessel={() => setSetup({ scenario: nextVessel(setup.scenario), craneId: setup.craneId })} />;
 }
+
+/** The next ship for the same berth service: same kind of call, a different vessel and cargo (spec §26 step 38). */
+const nextVessel = (s: BerthScenario): BerthScenario => {
+  const seed = (s.options.seed ?? 1) * 7919 + 101;
+  return { ...s, id: `${s.id}-next`, options: { ...s.options, seed: seed % 100000 } };
+};
 
 function BerthSetup({ onStart, onBack }: { onStart: (s: BerthScenario, craneId: string) => void; onBack?: () => void }) {
   const [scenario, setScenario] = useState(BERTH_SCENARIOS[0]);
@@ -76,7 +83,7 @@ function BerthSetup({ onStart, onBack }: { onStart: (s: BerthScenario, craneId: 
   );
 }
 
-function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAppProps & { scenario: BerthScenario; craneId: string }) {
+function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, onNextVessel }: BerthAppProps & { scenario: BerthScenario; craneId: string; onNextVessel: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [runtime, setRuntime] = useState<BerthRuntime | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
@@ -86,6 +93,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
   const [showManifest, setShowManifest] = useState(() => window.innerWidth > 1200);
   const [showCrew, setShowCrew] = useState(() => window.innerWidth > 900);
   const [error, setError] = useState<string | null>(null);
+  const [reportClosed, setReportClosed] = useState(false);
 
   useEffect(() => {
     const rt = new BerthRuntime(getCranePreset(craneId), scenario);
@@ -179,7 +187,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
       )}
 
       {job && (
-        <div className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''}`} aria-live="polite">
+        <div className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''} ${placement?.verdict.guide ? 'sensing' : ''}`} aria-live="polite">
           <div className="job-head">
             <span>{berth?.phase === 'COMPLETE' ? 'PORT CALL COMPLETE' : `CMS · ${berth?.phase}`}</span>
             {job.containerId && <b>{job.containerId}</b>}
@@ -202,6 +210,8 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
       )}
 
       {berth && showCrew && <CrewPanel berth={berth} />}
+
+      {berth?.report && !reportClosed && <TurnaroundPanel report={berth.report} onNextVessel={onNextVessel} onClose={() => setReportClosed(true)} />}
 
       {showManifest && runtime && berth && (
         <aside className="side right manifest-side">

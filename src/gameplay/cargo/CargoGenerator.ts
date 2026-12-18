@@ -37,8 +37,6 @@ export interface GeneratedContainer {
   arrivalSlot: SlotRef | null;
   /** Planned position for an export. */
   assignedSlot: SlotRef | null;
-  /** Quay staging spot for an export, centre x/z. */
-  staging: { x: number; z: number; label: string } | null;
 }
 
 export interface PortCallPlan {
@@ -65,11 +63,6 @@ export interface PortCallOptions {
   /** Heaviest box the generator produces (match the crane's rated capacity), kg. */
   maxGrossMass?: number;
 }
-
-/** Quay staging lanes for exports (landside of the crane portal), x centres. */
-export const STAGING_LANES_X = [-11.5, -8.5, -5.5];
-/** Quay area where discharged boxes may be set down (truck transfer lanes), x range. */
-export const IMPORT_LANES_X: [number, number] = [-2.6, 12.6];
 
 const TYPE_WEIGHTS: Array<[string, number]> = [
   ['40HC', 34],
@@ -177,7 +170,6 @@ export const generatePortCall = (vessel: VesselClass, geometry: VesselGeometry, 
       direction,
       arrivalSlot: null,
       assignedSlot: null,
-      staging: null,
     };
   };
 
@@ -281,7 +273,7 @@ export const generatePortCall = (vessel: VesselClass, geometry: VesselGeometry, 
   const after = new Stowage(geometry);
   for (const u of stowage.all()) if (portIndex.get(u.containerId) !== 0) after.place(u);
   const plan = new CargoDependencySystem(geometry, after);
-  const exportCount = Math.min(options.exports ?? 12, STAGING_LANES_X.length * vessel.bays);
+  const exportCount = Math.min(options.exports ?? 12, 3 * vessel.bays);
   const exports: GeneratedContainer[] = [];
   for (let i = 0; i < exportCount; i++) {
     const dest = 1 + Math.floor(rng.next() * rotation.length);
@@ -352,18 +344,8 @@ export const generatePortCall = (vessel: VesselClass, geometry: VesselGeometry, 
     return s.bayIndex - t.bayIndex || zoneRank(s.zone) - zoneRank(t.zone) || s.tierIndex - t.tierIndex || s.rowIndex - t.rowIndex;
   });
 
-  // Stage exports on the quay near their bay.
-  const spots: Array<{ x: number; z: number; label: string; used: boolean }> = [];
-  for (let b = 0; b < vessel.bays; b++) {
-    STAGING_LANES_X.forEach((x, lane) => spots.push({ x, z: geometry.bayCentreZ(b), label: `STAGING LANE ${lane + 1} / SPOT ${b + 1}`, used: false }));
-  }
-  for (const c of planned) {
-    const z = geometry.bayCentreZ(c.assignedSlot!.bayIndex);
-    const spot = spots.filter((s) => !s.used).sort((a, b) => Math.abs(a.z - z) - Math.abs(b.z - z) || a.x - b.x)[0];
-    spot.used = true;
-    c.staging = { x: spot.x, z: spot.z, label: spot.label };
-    containers.push(c);
-  }
+  // Exports wait in the terminal yard; the CMS brings each to the crane on a truck.
+  containers.push(...planned);
 
   return { vessel, identity, port, rotation, containers, loadSequence: planned.map((c) => c.instance.containerId), hatchWorkBays };
 };

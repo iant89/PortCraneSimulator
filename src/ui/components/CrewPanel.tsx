@@ -30,7 +30,7 @@ export function SignalBadge({ signal }: { signal: CrewSignal }) {
   );
 }
 
-/** Ground crew and safety board (spec §8, §24.1): who is doing what, and the shift's safety record. */
+/** Ground crew, quay trucks and safety board (spec §8, §13, §24.1): who is doing what, and the shift's safety record. */
 export function CrewPanel({ berth }: { berth: BerthSnapshot }) {
   const s = berth.safety;
   return (
@@ -47,6 +47,24 @@ export function CrewPanel({ berth }: { berth: BerthSnapshot }) {
           </li>
         ))}
       </ul>
+      {berth.trucks.length > 0 && (
+        <>
+          <div className="crew-subhead">QUAY TRUCKS</div>
+          <ul className="crew-list trucks">
+            {berth.trucks.map((t) => (
+              <li key={t.id} className={t.status.startsWith('Holding') || t.status.startsWith('Waiting for the spreader') ? 'wait' : ''}>
+                <b>
+                  L{t.lane} · {t.plate}
+                </b>
+                <span title={t.cargo ?? undefined}>
+                  {t.status}
+                  {t.cargo ? <i> · {t.cargo}</i> : <i> · {t.mission === 'DISCHARGE' ? 'empty' : 'export'}</i>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <div className={`safety-line ${s.violations ? (s.fines ? 'bad' : 'warn') : 'ok'}`}>
         SAFETY · {s.violations === 0 ? 'No violations' : `${s.violations} violation${s.violations === 1 ? '' : 's'} · ${s.fines ? `fines ${s.fines.toLocaleString('en-GB')} cr` : 'warnings only'}`}
         {s.last && <div className="safety-last">{s.last}</div>}

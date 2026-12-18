@@ -4,13 +4,14 @@ import type { CraneConfig } from '../../gameplay/crane/CraneConfig';
 import type { CraneInput } from '../../gameplay/input/CraneInput';
 import type { ContainerInstance, ContainerKind } from '../../gameplay/cargo/ContainerTypes';
 import { QUAY_EDGE_X, QUAY_TOP_Y, type ShipOperations } from '../../gameplay/cargo/ShipOperations';
-import { IMPORT_LANES_X, STAGING_LANES_X } from '../../gameplay/cargo/CargoGenerator';
 import { DECK_BASE_Y, type SlotRef } from '../../gameplay/cargo/Vessel';
 import type { StaticBox } from '../../gameplay/simulation/CargoWorld';
 import { box, containerTexture, CraneScene, mat } from '../shared/CraneScene';
 import type { CabControlsState } from '../shared/OperatorCab';
 import { buildContainerGroup, containerParts, lineColor } from './containerVisuals';
 import { CrewFigure, LashingGear } from './crewVisuals';
+import { TruckFigure } from './truckVisuals';
+import type { WorldContainer } from '../../gameplay/simulation/CargoWorld';
 
 const WATER_Y = -3.2;
 const HULL_TOP = DECK_BASE_Y;
@@ -24,6 +25,9 @@ export class BerthScene extends CraneScene {
   /** Hinged hatch panels per bay: [fore, aft]. */
   private readonly hatchPanels: Array<[THREE.Group, THREE.Group]> = [];
   private readonly crewFigures = new Map<string, CrewFigure>();
+  private readonly truckFigures = new Map<string, TruckFigure>();
+  /** Instance slots of each resting container, for moving boxes on trucks without a full resync. */
+  private readonly slots = new Map<string, Array<[THREE.InstancedMesh, number]>>();
   private readonly gear: LashingGear;
   private readonly beacon: THREE.Group;
   private readonly ghost: THREE.Mesh;
@@ -92,20 +96,17 @@ export class BerthScene extends CraneScene {
     };
     // Crane rails.
     for (const x of [-15, 15]) paint(x, 0, 0.3, 900, 0x3c3c3c);
-    // Transfer lanes for discharged boxes (white), staging spots for exports (yellow).
-    const [x0, x1] = IMPORT_LANES_X;
-    const lanes = 5;
-    for (let i = 0; i <= lanes; i++) paint(x0 + ((x1 - x0) * i) / lanes, 0, 0.15, 260, 0xf2f2ea);
-    const g = this.ops.geometry;
-    for (let b = 0; b < g.vessel.bays; b++) {
-      const z = g.bayCentreZ(b);
-      for (const x of STAGING_LANES_X) {
-        paint(x - 1.35, z, 0.15, 12.6, 0xe8b21c);
-        paint(x + 1.35, z, 0.15, 12.6, 0xe8b21c);
-        paint(x, z - 6.3, 2.85, 0.15, 0xe8b21c);
-        paint(x, z + 6.3, 2.85, 0.15, 0xe8b21c);
-      }
-    }
+    // Truck lanes under the crane (white) and the terminal road behind the backreach.
+    const q = this.ops.truckConfig.quay;
+    for (let i = 0; i <= q.laneCount; i++) paint(q.laneMinX + ((q.laneMaxX - q.laneMinX) * i) / q.laneCount, 0, 0.15, 900, 0xf2f2ea);
+    const road = this.ops.truckConfig.route.roadX;
+    const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(9, 900), new THREE.MeshStandardMaterial({ color: 0x4a4b4d, roughness: 0.9 }));
+    asphalt.rotation.x = -Math.PI / 2;
+    asphalt.position.set(road, QUAY_TOP_Y + 0.005, 0);
+    asphalt.receiveShadow = true;
+    this.scene.add(asphalt);
+    for (const x of [road - 4.3, road + 4.3]) paint(x, 0, 0.15, 900, 0xf2f2ea);
+    for (let z = -440; z < 440; z += 12) paint(road, z, 0.15, 6, 0xe8b21c);
     // Bollards and fenders along the quay edge.
     const bollard = new THREE.CylinderGeometry(0.3, 0.35, 0.8, 10);
     const fender = new THREE.BoxGeometry(1.2, 2.6, 2.2);
@@ -309,8 +310,9 @@ export class BerthScene extends CraneScene {
   // ---------------------------------------------------------------------------
 
   private buildContainerInstances(): void {
+    // Room for every box of the port call: exports join the world on their trucks.
     const counts = new Map<ContainerKind, number>();
-    for (const c of this.ops.world.containers.values()) counts.set(c.instance.type.kind, (counts.get(c.instance.type.kind) ?? 0) + 1);
+    for (const g of this.ops.plan.containers) counts.set(g.instance.type.kind, (counts.get(g.instance.type.kind) ?? 0) + 1);
     const parts = containerParts();
     for (const [kind, n] of counts) {
       for (const p of parts[kind]) {
@@ -336,14 +338,18 @@ export class BerthScene extends CraneScene {
     const off = new THREE.Vector3();
     const color = new THREE.Color();
     const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.slots.clear();
     for (const c of this.ops.world.containers.values()) {
       const kind = c.instance.type.kind;
       color.set(lineColor(c.instance));
       q.setFromAxisAngle(up, c.yaw);
+      const mine: Array<[THREE.InstancedMesh, number]> = [];
+      this.slots.set(c.instance.containerId, mine);
       for (const p of parts[kind]) {
         const mesh = this.instanced.get(p.key)!;
         const i = index.get(p.key) ?? 0;
         index.set(p.key, i + 1);
+        mine.push([mesh, i]);
         if (c.attached) {
           mesh.setMatrixAt(i, hidden);
           continue;
@@ -357,9 +363,54 @@ export class BerthScene extends CraneScene {
         mesh.setColorAt(i, p.livery ? color : WHITE);
       }
     }
-    for (const mesh of this.instanced.values()) {
+    for (const [key, mesh] of this.instanced) {
+      mesh.count = index.get(key) ?? 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /** Re-place one resting container in its instance slots (a box riding on a truck). */
+  private placeContainer(c: WorldContainer): void {
+    const mine = this.slots.get(c.instance.containerId);
+    if (!mine || c.attached) return;
+    const parts = containerParts()[c.instance.type.kind];
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw);
+    const m = new THREE.Matrix4();
+    const off = new THREE.Vector3();
+    parts.forEach((p, k) => {
+      const [mesh, i] = mine[k];
+      const tr = p.transform(c.instance.type.dimensions);
+      off.set(tr.ox, tr.oy, tr.oz).applyQuaternion(q);
+      m.compose(new THREE.Vector3(c.position.x + off.x, c.position.y + off.y, c.position.z + off.z), q, new THREE.Vector3(tr.sx, tr.sy, tr.sz));
+      mesh.setMatrixAt(i, m);
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+  }
+
+  /** Trucks: create figures as they are dispatched, pose them, and carry their boxes. */
+  private updateTrucks(): void {
+    const ts = this.ops.trucks;
+    for (const t of ts.trucks) {
+      let f = this.truckFigures.get(t.id);
+      if (t.state === 'GONE') {
+        if (f) {
+          this.scene.remove(f.group);
+          f.dispose();
+          this.truckFigures.delete(t.id);
+        }
+        continue;
+      }
+      if (!f) {
+        f = new TruckFigure(t.id, Number(t.id.split('-')[1]) || 0, this.ops.truckConfig);
+        this.truckFigures.set(t.id, f);
+        this.scene.add(f.group);
+      }
+      f.update(t, ts);
+      if (t.cargoId && t.speed > 0) {
+        const c = this.ops.world.get(t.cargoId);
+        if (c) this.placeContainer(c);
+      }
     }
   }
 
@@ -401,6 +452,8 @@ export class BerthScene extends CraneScene {
       aft.rotation.x = a;
     });
 
+    this.updateTrucks();
+
     // Lashing gear and the crew.
     this.gear.update();
     const cabEye = this.cameras.cab.getWorldPosition(new THREE.Vector3());
@@ -411,7 +464,7 @@ export class BerthScene extends CraneScene {
   }
 
   /** Show the current job: a beacon over the box to pick up, and a ghost where it must go. */
-  setJobMarkers(pickupId: string | null, target: { slot: SlotRef; centre: { x: number; y: number; z: number }; dims: { length: number; width: number; height: number } } | null): void {
+  setJobMarkers(pickupId: string | null, target: { slot?: SlotRef; centre: { x: number; y: number; z: number }; dims: { length: number; width: number; height: number } } | null): void {
     const c = pickupId ? this.ops.world.get(pickupId) : undefined;
     this.beacon.visible = !!c && !c.attached;
     if (c) {

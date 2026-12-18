@@ -1,3 +1,4 @@
+import { PlacementSensor } from '../../ui/components/PlacementSensor';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BerthRuntime, type BerthSnapshot } from './BerthRuntime';
 import { BERTH_SCENARIOS, type BerthScenario } from './scenarios';
@@ -191,6 +192,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId }: BerthAp
           <div className={`job-status ${placement ? (placement.verdict.ok ? 'ok' : 'bad') : ''}`}>
             {placement ? (placement.verdict.ok ? `Release OK${placement.verdict.label ? `: ${placement.verdict.label}` : ''}` : placement.verdict.reason) : job.status}
           </div>
+          {placement?.verdict.guide && <PlacementSensor guide={placement.verdict.guide} ok={placement.verdict.ok} />}
           {berth && !showCrew && (
             <div className="job-signal">
               <SignalBadge signal={berth.signal} />

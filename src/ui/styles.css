@@ -1768,3 +1768,42 @@ button {
     max-height: 55vh;
   }
 }
+
+/* Placement alignment sensor */
+.placement-sensor {
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.placement-sensor .lane-fill {
+  fill: rgba(242, 242, 234, 0.08);
+}
+.placement-sensor .lane-line {
+  stroke: #f2f2ea;
+  stroke-width: 1.5;
+}
+.placement-sensor .box {
+  stroke-width: 1;
+}
+.placement-sensor .box.ok {
+  fill: rgba(127, 255, 176, 0.45);
+  stroke: #7fffb0;
+}
+.placement-sensor .box.bad {
+  fill: rgba(255, 106, 85, 0.45);
+  stroke: #ff6a55;
+}
+.placement-sensor .readout {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.placement-sensor .ok {
+  color: #7fffb0;
+}
+.placement-sensor .warn {
+  color: var(--amber);
+}
+.placement-sensor .bad {
+  color: #ff6a55;
+}

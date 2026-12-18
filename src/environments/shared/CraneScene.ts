@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { CraneRenderState } from '../../gameplay/simulation/CraneSimulation';
-import { appearanceOf, cabOf, type CraneAppearance, type CraneConfig } from '../../gameplay/crane/CraneConfig';
+import { appearanceOf, cabOf, designOf, type CraneAppearance, type CraneConfig, type CraneDesign } from '../../gameplay/crane/CraneConfig';
 import type { ContainerInstance } from '../../gameplay/cargo/ContainerTypes';
 import type { CraneInput } from '../../gameplay/input/CraneInput';
 import { CAB_EYE, OperatorCab, type CabControlsState } from './OperatorCab';
@@ -21,9 +21,6 @@ import { lampColor, type AccessibilitySettings } from '../../engine/accessibilit
 const LANDSIDE_LEG_X = -15;
 const WATERSIDE_LEG_X = 15;
 const LEG_Z = 9;
-const PORTAL_Y = 40;
-const BOOM_BACK_X = -27;
-const BOOM_TIP_X = 58;
 const GIRDER_Z = 2.4;
 
 export const mat = (color: number, roughness = 0.7, metalness = 0.2) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -116,6 +113,12 @@ export abstract class CraneScene {
   protected readonly scenicMasts: Array<[number, number]> = [];
   private workLightsOn = false;
   private suspensionHeight: number;
+  /** Boom configuration and size class: shapes the steelwork. */
+  readonly design: CraneDesign;
+  /** Portal beam height, boom back end and tip (from lift height and trolley travel). */
+  private readonly portalY: number;
+  private readonly boomBackX: number;
+  private readonly boomTipX: number;
   /** Cab-camera look offsets controlled by the inspection drag (radians). */
   cabYaw = 0.1;
   cabPitch = -1.45;
@@ -128,6 +131,10 @@ export abstract class CraneScene {
   constructor(config: CraneConfig, containerInstance: ContainerInstance) {
     this.suspensionHeight = config.structure.suspensionHeight;
     this.look = appearanceOf(config);
+    this.design = designOf(config);
+    this.portalY = this.suspensionHeight - 6;
+    this.boomBackX = config.trolley.travelMin - 9;
+    this.boomTipX = config.trolley.travelMax + 6;
     const cabFit = cabOf(config);
     this.hasCctv = cabFit.cctv;
     this.cab = new OperatorCab({
@@ -253,6 +260,14 @@ export abstract class CraneScene {
 
   private buildCrane(): void {
     const look = this.look;
+    const PORTAL_Y = this.portalY;
+    const BOOM_BACK_X = this.boomBackX;
+    const BOOM_TIP_X = this.boomTipX;
+    const design = this.design;
+    const articulated = design.boomConfig === 'articulated';
+    const megamax = design.sizeClass === 'megamax';
+    // Bigger cranes stand on heavier legs.
+    const legW = { panamax: 1.5, 'post-panamax': 1.7, 'super-post-panamax': 1.9, megamax: 2.3 }[design.sizeClass];
     const hex = (c: string) => new THREE.Color(c).getHex();
     const lattice = look.boom === 'lattice';
     const steel = mat(hex(look.paint), lattice ? 0.75 : 0.55, lattice ? 0.2 : 0.35);
@@ -262,7 +277,7 @@ export abstract class CraneScene {
     // Legs and sill beams.
     for (const x of [LANDSIDE_LEG_X, WATERSIDE_LEG_X]) {
       for (const z of [-LEG_Z, LEG_Z]) {
-        const leg = box(1.6, PORTAL_Y, 1.6, steel);
+        const leg = box(legW, PORTAL_Y, legW, steel);
         leg.position.set(x, PORTAL_Y / 2, z);
         this.crane.add(leg);
         for (const side of [-0.38, 0.38]) {
@@ -271,7 +286,7 @@ export abstract class CraneScene {
           this.crane.add(bogie);
         }
       }
-      const portal = box(1.8, 2.4, LEG_Z * 2 + 1.6, steel);
+      const portal = box(legW + 0.2, 2.4, LEG_Z * 2 + legW, steel);
       portal.position.set(x, PORTAL_Y, 0);
       this.crane.add(portal);
       const sill = box(1.2, 1.2, LEG_Z * 2, steel);
@@ -325,15 +340,61 @@ export abstract class CraneScene {
       }
     }
     // A-frame apex, forestays and backstays.
-    const apex = new THREE.Vector3(LANDSIDE_LEG_X + 2, 72, 0);
-    for (const z of [-LEG_Z, LEG_Z]) {
-      this.crane.add(strut(new THREE.Vector3(LANDSIDE_LEG_X, PORTAL_Y + 1, z), apex, 0.7, steel));
-      this.crane.add(strut(new THREE.Vector3(WATERSIDE_LEG_X, PORTAL_Y + 1, z), apex, 0.6, steel));
-    }
-    for (const z of [-GIRDER_Z, GIRDER_Z]) {
-      this.crane.add(strut(apex, new THREE.Vector3(BOOM_TIP_X - 2, girderY + 1, z), 0.25, red));
-      this.crane.add(strut(apex, new THREE.Vector3(30, girderY + 1, z), 0.22, red));
-      this.crane.add(strut(apex, new THREE.Vector3(BOOM_BACK_X + 1, girderY + 1, z), 0.3, steel));
+    let apex: THREE.Vector3;
+    if (articulated) {
+      // Articulated boom: a short A-frame over the landside legs and a
+      // knuckle (hinge) out over the water. The outer boom folds up at the
+      // knuckle, lifted by its own stays from a mast at the waterside legs,
+      // so the raised crane stays low.
+      apex = new THREE.Vector3(LANDSIDE_LEG_X + 4, this.suspensionHeight + 16, 0);
+      const mastTop = new THREE.Vector3(WATERSIDE_LEG_X + 1, this.suspensionHeight + 12, 0);
+      const knuckleX = WATERSIDE_LEG_X + 12;
+      for (const z of [-LEG_Z, LEG_Z]) {
+        this.crane.add(strut(new THREE.Vector3(LANDSIDE_LEG_X, PORTAL_Y + 1, z), apex, 0.6, steel));
+        this.crane.add(strut(new THREE.Vector3(WATERSIDE_LEG_X, PORTAL_Y + 1, z), apex, 0.5, steel));
+        this.crane.add(strut(new THREE.Vector3(WATERSIDE_LEG_X, PORTAL_Y + 1, z), mastTop, 0.5, steel));
+      }
+      this.crane.add(strut(apex, mastTop, 0.35, steel));
+      for (const z of [-GIRDER_Z, GIRDER_Z]) {
+        // Outer boom stays from the mast, inner boom stays from the A-frame, backstays to the machinery deck.
+        this.crane.add(strut(mastTop, new THREE.Vector3(BOOM_TIP_X - 2, girderY + 1, z), 0.24, red));
+        this.crane.add(strut(mastTop, new THREE.Vector3((knuckleX + BOOM_TIP_X) / 2, girderY + 1, z), 0.2, red));
+        this.crane.add(strut(mastTop, new THREE.Vector3(knuckleX - 1, girderY + 1, z), 0.2, steel));
+        this.crane.add(strut(apex, new THREE.Vector3(BOOM_BACK_X + 1, girderY + 1, z), 0.3, steel));
+        // Knuckle: hinge pins and cheek plates where the outer boom folds.
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.6, 12), dark);
+        pin.rotation.x = Math.PI / 2;
+        pin.position.set(knuckleX, girderY + 1.3, z);
+        this.crane.add(pin);
+        const cheek = box(2.6, 3.2, 1.25, steel);
+        cheek.position.set(knuckleX, girderY + 0.3, z);
+        this.crane.add(cheek);
+      }
+      // Luffing ropes from the mast head to the outer boom (they fold it up when the ship berths).
+      const ropeMat = mat(0x2a2a2a, 0.5, 0.8);
+      for (const z of [-0.6, 0.6]) this.crane.add(strut(mastTop.clone().setZ(z), new THREE.Vector3(knuckleX + 14, girderY + 1.2, z * 2), 0.06, ropeMat));
+    } else {
+      // Raised boom: a tall A-frame; the whole outer boom luffs up about a
+      // hinge at the waterside legs. Megamax cranes carry an extra pair of
+      // forestays for their longer boom.
+      apex = new THREE.Vector3(LANDSIDE_LEG_X + 2, this.suspensionHeight + 26, 0);
+      for (const z of [-LEG_Z, LEG_Z]) {
+        this.crane.add(strut(new THREE.Vector3(LANDSIDE_LEG_X, PORTAL_Y + 1, z), apex, megamax ? 0.85 : 0.7, steel));
+        this.crane.add(strut(new THREE.Vector3(WATERSIDE_LEG_X, PORTAL_Y + 1, z), apex, megamax ? 0.75 : 0.6, steel));
+      }
+      const stays = megamax ? [BOOM_TIP_X - 2, WATERSIDE_LEG_X + (BOOM_TIP_X - WATERSIDE_LEG_X) * 0.62, WATERSIDE_LEG_X + (BOOM_TIP_X - WATERSIDE_LEG_X) * 0.3] : [BOOM_TIP_X - 2, 30];
+      for (const z of [-GIRDER_Z, GIRDER_Z]) {
+        stays.forEach((x, i) => this.crane.add(strut(apex, new THREE.Vector3(x, girderY + 1, z), i === 0 ? 0.25 : 0.22, red)));
+        this.crane.add(strut(apex, new THREE.Vector3(BOOM_BACK_X + 1, girderY + 1, z), 0.3, steel));
+        // Boom hinge at the waterside legs.
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.5, 12), dark);
+        pin.rotation.x = Math.PI / 2;
+        pin.position.set(WATERSIDE_LEG_X + 2.5, girderY + 1.2, z);
+        this.crane.add(pin);
+      }
+      // Boom hoist rope from the apex sheaves to the boom (lifts it clear of the ship).
+      const ropeMat = mat(0x2a2a2a, 0.5, 0.8);
+      for (const z of [-0.5, 0.5]) this.crane.add(strut(apex.clone().setZ(z), new THREE.Vector3(BOOM_TIP_X - 6, girderY + 1.2, z * 2), 0.06, ropeMat));
     }
     addCraneDetails(this.crane, { landX: LANDSIDE_LEG_X, waterX: WATERSIDE_LEG_X, legZ: LEG_Z, portalY: PORTAL_Y, girderY, girderZ: GIRDER_Z, boomBackX: BOOM_BACK_X, boomTipX: BOOM_TIP_X, apex }, steel, dark);
     // Machinery house at the back of the boom.
@@ -366,7 +427,7 @@ export abstract class CraneScene {
     pivot.add(sock);
     pivot.name = 'sock';
     g.add(pivot);
-    g.position.set(BOOM_TIP_X - 4, this.suspensionHeight + 2.8, 0);
+    g.position.set(this.boomTipX - 4, this.suspensionHeight + 2.8, 0);
     return g;
   }
 

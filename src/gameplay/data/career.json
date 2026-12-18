@@ -1,12 +1,12 @@
 {
   "$comment": "Career progression (spec 19, 23.1, 32.4): crane models for sale and upgrade tiers. 'toward' moves a parameter from the model's factory value toward the model's structural limit (limits below). Where two categories move the same parameter (hoist + cable for the safe working load) the weakest one decides. Balancing data only: no physics code changes needed.",
-  "startingCrane": "gen1-legacy-mechanical",
+  "startingCrane": "sts-articulated-panamax",
   "startingBalance": 2500,
   "models": [
     {
-      "craneId": "gen1-legacy-mechanical",
+      "craneId": "sts-articulated-panamax",
       "price": 0,
-      "blurb": "The crane you inherit: a 1970s riveted lattice-boom machine with DC motors on contactors, shoe brakes and analogue gauges. Slow, stretchy and honest.",
+      "blurb": "The crane you inherit: a 1970s articulated-boom Panamax with a riveted lattice boom that folds at the knuckle, DC motors on contactors, shoe brakes and analogue gauges. Slow, stretchy and honest.",
       "antiSwayMax": 2,
       "upgradeCostFactor": 1,
       "lighting": {
@@ -43,13 +43,24 @@
         "spreader.twistlockTime": 2.2,
         "spreader.alignmentTolerance": 0.092,
         "trolley.serviceBrakeForce": 15000,
-        "gantry.serviceBrakeForce": 75000.0
+        "gantry.serviceBrakeForce": 75000.0,
+        "trolley.holdingBrake.force": 36000.0,
+        "trolley.holdingBrake.setTime": 0.193,
+        "trolley.holdingBrake.releaseTime": 0.15,
+        "gantry.holdingBrake.force": 364000.0,
+        "gantry.holdingBrake.setTime": 0.248,
+        "gantry.holdingBrake.releaseTime": 0.21,
+        "hoist.holdingBrake.setTime": 0.193,
+        "hoist.holdingBrake.releaseTime": 0.18,
+        "hoist.emergencyBrake.setTime": 0.12,
+        "hoist.holdingBrake.force": 749000.0,
+        "hoist.emergencyBrake.force": 843000.0
       }
     },
     {
-      "craneId": "gen2-refurbished",
+      "craneId": "sts-raised-post-panamax",
       "price": 75000,
-      "blurb": "Rebuilt in the 1990s with thyristor drives, newer ropes and a digital readout panel. Basic sway assistance damps the worst of the swing.",
+      "blurb": "A raised-boom Post-Panamax A-frame, rebuilt in the 1990s with thyristor drives, newer ropes and a digital readout panel. Basic sway assistance damps the worst of the swing.",
       "antiSwayMax": 3,
       "upgradeCostFactor": 1.6,
       "lighting": {
@@ -86,13 +97,24 @@
         "spreader.twistlockTime": 1.7,
         "spreader.alignmentTolerance": 0.112,
         "trolley.serviceBrakeForce": 30000,
-        "gantry.serviceBrakeForce": 110000.0
+        "gantry.serviceBrakeForce": 110000.0,
+        "trolley.holdingBrake.force": 112000.0,
+        "trolley.holdingBrake.setTime": 0.165,
+        "trolley.holdingBrake.releaseTime": 0.132,
+        "gantry.holdingBrake.force": 504000.0,
+        "gantry.holdingBrake.setTime": 0.22,
+        "gantry.holdingBrake.releaseTime": 0.18,
+        "hoist.holdingBrake.setTime": 0.165,
+        "hoist.holdingBrake.releaseTime": 0.15,
+        "hoist.emergencyBrake.setTime": 0.108,
+        "hoist.holdingBrake.force": 979000.0,
+        "hoist.emergencyBrake.force": 1094000.0
       }
     },
     {
-      "craneId": "gen3-modern",
+      "craneId": "sts-super-post-panamax",
       "price": 200000,
-      "blurb": "A welded box-girder crane with AC drives, a crane management terminal and automatic anti-sway. Telescopic spreader takes 45 ft boxes.",
+      "blurb": "A Super Post-Panamax box-girder crane for 22-row ships: AC drives, a crane management terminal and automatic anti-sway. Telescopic spreader takes 45 ft boxes.",
       "antiSwayMax": 4,
       "upgradeCostFactor": 2.4,
       "lighting": {
@@ -128,13 +150,24 @@
         "spreader.twistlockTime": 1.32,
         "spreader.alignmentTolerance": 0.138,
         "trolley.serviceBrakeForce": 40000,
-        "gantry.serviceBrakeForce": 150000.0
+        "gantry.serviceBrakeForce": 150000.0,
+        "trolley.holdingBrake.force": 168000.0,
+        "trolley.holdingBrake.setTime": 0.138,
+        "trolley.holdingBrake.releaseTime": 0.108,
+        "gantry.holdingBrake.force": 672000.0,
+        "gantry.holdingBrake.setTime": 0.193,
+        "gantry.holdingBrake.releaseTime": 0.15,
+        "hoist.holdingBrake.setTime": 0.138,
+        "hoist.holdingBrake.releaseTime": 0.12,
+        "hoist.emergencyBrake.setTime": 0.09,
+        "hoist.holdingBrake.force": 1228000.0,
+        "hoist.emergencyBrake.force": 1365000.0
       }
     },
     {
-      "craneId": "gen4-advanced",
+      "craneId": "sts-megamax-24",
       "price": 420000,
-      "blurb": "Predictive load control with wind compensation, a panoramic cab, CCTV on the trolley and stiffer, wider reeving.",
+      "blurb": "Megamax for 24-row ships: taller and longer, with predictive load control, wind compensation, a panoramic cab, trolley CCTV and stiffer, wider reeving.",
       "antiSwayMax": 4,
       "upgradeCostFactor": 3.2,
       "lighting": {
@@ -171,13 +204,24 @@
         "spreader.twistlockTime": 1.08,
         "spreader.alignmentTolerance": 0.168,
         "trolley.serviceBrakeForce": 50000,
-        "gantry.serviceBrakeForce": 180000.0
+        "gantry.serviceBrakeForce": 180000.0,
+        "trolley.holdingBrake.force": 210000.0,
+        "trolley.holdingBrake.setTime": 0.11,
+        "trolley.holdingBrake.releaseTime": 0.09,
+        "gantry.holdingBrake.force": 784000.0,
+        "gantry.holdingBrake.setTime": 0.165,
+        "gantry.holdingBrake.releaseTime": 0.132,
+        "hoist.holdingBrake.setTime": 0.11,
+        "hoist.holdingBrake.releaseTime": 0.108,
+        "hoist.emergencyBrake.setTime": 0.072,
+        "hoist.holdingBrake.force": 1533000.0,
+        "hoist.emergencyBrake.force": 1694000.0
       }
     },
     {
-      "craneId": "gen5-premium",
+      "craneId": "sts-megamax-26",
       "price": 750000,
-      "blurb": "Top of the range: precision positioning, the fastest drives on the berth and a glass-floored panoramic cab.",
+      "blurb": "The 26-row Megamax: the tallest lift and longest reach on the quay, precision positioning, the fastest drives and a glass-floored panoramic cab.",
       "antiSwayMax": 4,
       "upgradeCostFactor": 4,
       "lighting": {
@@ -214,7 +258,18 @@
         "spreader.twistlockTime": 0.88,
         "spreader.alignmentTolerance": 0.198,
         "trolley.serviceBrakeForce": 60000,
-        "gantry.serviceBrakeForce": 210000.0
+        "gantry.serviceBrakeForce": 210000.0,
+        "trolley.holdingBrake.force": 252000.0,
+        "trolley.holdingBrake.setTime": 0.099,
+        "trolley.holdingBrake.releaseTime": 0.072,
+        "gantry.holdingBrake.force": 896000.0,
+        "gantry.holdingBrake.setTime": 0.138,
+        "gantry.holdingBrake.releaseTime": 0.12,
+        "hoist.holdingBrake.setTime": 0.099,
+        "hoist.holdingBrake.releaseTime": 0.09,
+        "hoist.emergencyBrake.setTime": 0.06,
+        "hoist.holdingBrake.force": 1693000.0,
+        "hoist.emergencyBrake.force": 1862000.0
       }
     }
   ],
@@ -385,7 +440,7 @@
     {
       "id": "braking",
       "label": "Braking",
-      "summary": "Service and emergency braking on the trolley, gantry and hoist: stopping distance and how hard the load is checked.",
+      "summary": "Holding, service and emergency brakes on the trolley, gantry and hoist: how hard they grip, how fast they set and release, and the stopping distance.",
       "tiers": [
         {
           "name": "Relined brake shoes",
@@ -429,6 +484,61 @@
             },
             {
               "path": "gantry.serviceBrakeForce",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "trolley.holdingBrake.force",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "trolley.holdingBrake.setTime",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "trolley.holdingBrake.releaseTime",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.holdingBrake.force",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.holdingBrake.setTime",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "gantry.holdingBrake.releaseTime",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.holdingBrake.force",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.holdingBrake.setTime",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.holdingBrake.releaseTime",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.emergencyBrake.force",
+              "mode": "toward",
+              "value": 0.35
+            },
+            {
+              "path": "hoist.emergencyBrake.setTime",
               "mode": "toward",
               "value": 0.35
             }
@@ -478,6 +588,61 @@
               "path": "gantry.serviceBrakeForce",
               "mode": "toward",
               "value": 0.7
+            },
+            {
+              "path": "trolley.holdingBrake.force",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "trolley.holdingBrake.setTime",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "trolley.holdingBrake.releaseTime",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.holdingBrake.force",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.holdingBrake.setTime",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "gantry.holdingBrake.releaseTime",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.holdingBrake.force",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.holdingBrake.setTime",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.holdingBrake.releaseTime",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.emergencyBrake.force",
+              "mode": "toward",
+              "value": 0.7
+            },
+            {
+              "path": "hoist.emergencyBrake.setTime",
+              "mode": "toward",
+              "value": 0.7
             }
           ]
         },
@@ -523,6 +688,61 @@
             },
             {
               "path": "gantry.serviceBrakeForce",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "trolley.holdingBrake.force",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "trolley.holdingBrake.setTime",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "trolley.holdingBrake.releaseTime",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.holdingBrake.force",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.holdingBrake.setTime",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "gantry.holdingBrake.releaseTime",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.holdingBrake.force",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.holdingBrake.setTime",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.holdingBrake.releaseTime",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.emergencyBrake.force",
+              "mode": "toward",
+              "value": 1
+            },
+            {
+              "path": "hoist.emergencyBrake.setTime",
               "mode": "toward",
               "value": 1
             }

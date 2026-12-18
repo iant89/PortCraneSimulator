@@ -44,12 +44,13 @@ export function TelemetryPanel({ telemetry }: { telemetry: TelemetrySnapshot }) 
           <Readout label="Motor force" value={kN(s.trolley.motorForce)} unit="kN" warn={s.trolley.motorSaturated} />
           <Readout label="Stop distance" value={f(s.trolley.stoppingDistance)} unit="m" />
           <Readout label="Drive" value={s.trolley.motorState} />
-          <Readout label="Brake" value={s.trolley.brakeEngaged ? 'SET' : 'RELEASED'} />
+          <Readout label="Brake" value={s.trolley.brake} warn={s.trolley.brakeSlipping} />
         </Group>
         <Group title="Gantry">
           <Readout label="Position" value={f(s.gantry.position)} unit="m" />
           <Readout label="Velocity" value={f(s.gantry.velocity)} unit="m/s" />
           <Readout label="Drive" value={s.gantry.motorState} />
+          <Readout label="Brake" value={s.gantry.brake} warn={s.gantry.brakeSlipping} />
         </Group>
         <Group title="Hoist / cable">
           <Readout label="Cable length" value={f(s.cable.length)} unit="m" />
@@ -60,6 +61,8 @@ export function TelemetryPanel({ telemetry }: { telemetry: TelemetrySnapshot }) 
           <Readout label="Load cell" value={f(s.hoist.measuredPayload / 1000, 1)} unit="t" warn={s.hoist.overload} />
           <Readout label="Raise limit" value={f(s.hoist.raiseSpeedLimit)} unit="m/s" />
           <Readout label="Hoist" value={s.hoist.motorState} warn={s.hoist.overload || s.hoist.slackRope} />
+          <Readout label="Holding brake" value={s.hoist.brake} warn={s.hoist.brakeSlipping} />
+          <Readout label="Drum brake" value={s.hoist.emergencyBrakeTrip ? `${s.hoist.emergencyBrake} (${s.hoist.emergencyBrakeTrip})` : s.hoist.emergencyBrake} warn={s.hoist.emergencyBrake !== 'OPEN'} />
         </Group>
         <Group title="Container">
           <Readout label="Swing X" value={f(load.swingAngleX * RAD)} unit="°" />

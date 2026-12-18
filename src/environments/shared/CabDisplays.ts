@@ -238,6 +238,12 @@ export class CabDisplays {
     lamp(x, 136, 'UNLOCKED', sp.twistlockState === 'UNLOCKED', RED);
     lamp(x + 150, 58, 'HOIST INH', sp.hoistInhibited, AMBER);
     lamp(x + 150, 84, 'CREW CLR', d.crewClearance !== false, GREEN);
+    // Brakes: holding brakes set (hoist / travel), and the hoist emergency brake or a slipping brake.
+    const sim = d.sim;
+    lamp(x + 150, 110, 'HOIST BRK', sim.hoist.brakeEngaged, GREEN);
+    lamp(x + 150, 136, 'TRAV BRK', sim.trolley.brakeEngaged && sim.gantry.brakeEngaged, GREEN);
+    const slip = sim.hoist.brakeSlipping || sim.trolley.brakeSlipping || sim.gantry.brakeSlipping;
+    if (sim.hoist.emergencyBrake !== 'OPEN' || slip) lamp(x + 150, 32, slip ? 'BRK SLIP' : 'E-BRAKE', true, RED);
 
     g.font = `13px ${FONT}`;
     g.fillStyle = DIM;
@@ -431,6 +437,14 @@ export class CabDisplays {
     g.fillStyle = '#d9d2bd';
     g.font = `12px Georgia, serif`;
     g.fillText(`SPREADER ${(sp.length / 0.3048).toFixed(0)} FT · CREW ${d.crewClearance === false ? 'NOT CLEAR' : 'CLEAR'}`, 18, 262);
+    const b = d.sim;
+    const set = (on: boolean) => (on ? 'SET' : 'OFF');
+    g.fillText(`BRAKES  HOIST ${set(b.hoist.brakeEngaged)} · TROLLEY ${set(b.trolley.brakeEngaged)} · GANTRY ${set(b.gantry.brakeEngaged)}`, 18, 240);
+    if (b.hoist.emergencyBrake !== 'OPEN') {
+      g.fillStyle = '#ff8a7a';
+      g.fillText('EMERGENCY BRAKE SET', 330, 262);
+      g.fillStyle = '#d9d2bd';
+    }
     if (sp.lastRefusal) {
       g.fillStyle = '#ffb3a8';
       g.fillText(REFUSAL_TEXT[sp.lastRefusal].toUpperCase(), 18, 290);

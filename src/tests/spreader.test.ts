@@ -20,7 +20,8 @@ const groundSim = (placement: Partial<ContainerPlacement> = {}, generation = 1, 
     crane: getCraneGeneration(generation),
     container: container(mass),
     initialTrolleyPosition: 0,
-    initialCableLength: 40,
+    // Spreader 6 m below the sheaves, whatever the crane's lift height.
+    initialCableLength: getCraneGeneration(generation).structure.suspensionHeight - 6,
     containerPlacement: { x: 0, z: 0, ...placement },
   });
 

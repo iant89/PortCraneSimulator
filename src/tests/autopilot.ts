@@ -35,6 +35,13 @@ export class TestOperator {
     this.run(seconds);
   }
 
+  /** Hold the controls neutral until a condition holds (or the timeout passes). */
+  waitUntil(condition: () => boolean, timeout = 300): boolean {
+    this.command = {};
+    if (condition()) return true;
+    return this.run(timeout, condition);
+  }
+
   /** Bottom of the hoisted body (container or bare spreader), m. */
   bottom(): number {
     const s = this.sim.state;

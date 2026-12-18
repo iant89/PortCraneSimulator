@@ -7,13 +7,29 @@ import { CraneRuntime } from '../shared/CraneRuntime';
 import type { InstrumentData } from '../shared/CabDisplays';
 import { BerthScene } from './BerthScene';
 import type { BerthScenario } from './scenarios';
+import type { CrewMember, CrewSignal } from '../../gameplay/crew/GroundCrewSystem';
 
 /** Port-call state for the berth UI (read alongside the telemetry snapshot). */
+export interface CrewRow {
+  id: string;
+  name: string;
+  role: CrewMember['role'];
+  activity: CrewMember['activity'];
+  task: string | null;
+  waitingFor: string | null;
+}
+
 export interface BerthSnapshot {
   job: CraneJob;
   phase: ShipOperations['phase'];
   manifestVersion: number;
   progress: number;
+  /** Signalman's current hand signal. */
+  signal: CrewSignal;
+  /** Operator may lift the job container (null: not applicable). */
+  crewClearance: boolean | null;
+  crew: CrewRow[];
+  safety: { violations: number; warnings: number; fines: number; last: string | null };
 }
 
 /**
@@ -42,17 +58,14 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     super(sim, new BerthScene(crane, ops));
     this.ops = ops;
     ops.craneZ = startZ;
-    sim.onStep = (dt) => {
-      ops.craneZ = sim.state.gantry.position;
-      ops.update(dt);
-    };
+    ops.bindCrane(sim);
     this.radio('CMS', `${plan.identity.name} alongside. ${ops.manifest.summary().toDischarge} to discharge, ${plan.loadSequence.length} to load.`, 'info');
-    for (const e of ops.drainEvents()) this.radio('CMS', e.text, e.level);
+    for (const e of ops.drainEvents()) this.radio(e.from ?? 'CMS', e.text, e.level);
   }
 
   /** Keep a container in view on the cab displays when nothing is under the spreader. */
   protected override onFrame(): void {
-    for (const e of this.ops.drainEvents()) this.radio('CMS', e.text, e.level);
+    for (const e of this.ops.drainEvents()) this.radio(e.from ?? 'CMS', e.text, e.level);
     const job = this.ops.currentJob();
     if (job.containerId) this.sim.setFocus(job.containerId);
     const target = job.targetSlot && job.containerId ? this.targetMarker(job) : null;
@@ -69,12 +82,11 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
 
   protected override instrumentData(state: CraneSimulationState): InstrumentData {
     const job = this.ops.currentJob();
-    const st = state.container.record.state;
     return {
       ...super.instrumentData(state),
       mode: this.ops.phase === 'COMPLETE' ? 'CALL COMPLETE' : this.sim.isAttached ? `${this.ops.phase} · LOADED` : `${this.ops.phase} · EMPTY`,
       cargoAssignment: job.to ?? job.status,
-      crewClearance: st === 'SECURED' || st === 'UNLASHING' ? false : st === 'CLEARED' ? true : null,
+      crewClearance: this.ops.crewClearance(job.containerId),
       containersHandled: this.ops.manifest.summary().completedTransfers,
     };
   }
@@ -82,6 +94,18 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
   berthSnapshot(): BerthSnapshot {
     const s = this.ops.manifest.summary();
     const total = s.discharged + s.toDischarge + s.loaded + s.toLoad;
-    return { job: this.ops.currentJob(), phase: this.ops.phase, manifestVersion: this.ops.manifest.version, progress: total ? s.completedTransfers / total : 1 };
+    const job = this.ops.currentJob();
+    const safety = this.ops.safety;
+    const last = safety.violations[safety.violations.length - 1];
+    return {
+      job,
+      phase: this.ops.phase,
+      manifestVersion: this.ops.manifest.version,
+      progress: total ? s.completedTransfers / total : 1,
+      signal: this.ops.signal,
+      crewClearance: this.ops.crewClearance(job.containerId),
+      crew: this.ops.crew.members.map((m) => ({ id: m.id, name: m.name, role: m.role, activity: m.activity, task: m.order?.label ?? null, waitingFor: m.waitingFor })),
+      safety: { violations: safety.count(), warnings: safety.warnings, fines: safety.totalPenalties, last: last ? last.text : null },
+    };
   }
 }

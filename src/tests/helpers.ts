@@ -1,3 +1,4 @@
+import type { GroundCrewOverrides } from '../gameplay/crew/GroundCrewConfig';
 import { CraneSimulation, interpolateCraneRenderState, type CraneSimulationOptions } from '../gameplay/simulation/CraneSimulation';
 import { SimulationRunner } from '../engine/simulation/SimulationRunner';
 import { getCraneGeneration } from '../gameplay/crane/cranePresets';
@@ -64,3 +65,10 @@ export const zeroCrossings = (times: number[], values: number[]): number[] => {
 };
 
 export const RAD = 180 / Math.PI;
+
+/** A brisk ground crew for tests: same procedures, short times. */
+export const FAST_CREW: GroundCrewOverrides = {
+  crew: { walkSpeed: 5, climbSpeed: 2.5, inspectTime: 0.3, confirmTime: 0.2, signalTime: 0.2 },
+  work: { turnbuckleSlacken: 0.3, rodRemove: 0.3, twistlockUnlock: 0.3, rodFit: 0.3, turnbuckleTighten: 0.3, twistlockLock: 0.3, cleatRelease: 0.3, cleatFit: 0.3 },
+  hatch: { maxRate: 0.8, acceleration: 2 },
+};

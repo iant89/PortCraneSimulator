@@ -111,6 +111,16 @@ const projectRadius = (f: Footprint, ax: number, az: number): number => {
   return f.hx * Math.abs(ux * ax + uz * az) + f.hz * Math.abs(vx * ax + vz * az);
 };
 
+/** Horizontal distance from a point to a footprint (0 inside it), m. */
+export const pointFootprintDistance = (p: { x: number; z: number }, f: Footprint): number => {
+  const [[ux, uz], [vx, vz]] = axes(f);
+  const dx = p.x - f.x;
+  const dz = p.z - f.z;
+  const lx = Math.abs(dx * ux + dz * uz) - f.hx;
+  const lz = Math.abs(dx * vx + dz * vz) - f.hz;
+  return Math.hypot(Math.max(lx, 0), Math.max(lz, 0));
+};
+
 export interface Overlap {
   /** Penetration depth along the separating axis, m (> 0 when overlapping). */
   depth: number;

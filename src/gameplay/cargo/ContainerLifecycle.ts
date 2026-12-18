@@ -76,7 +76,12 @@ export const CONTAINER_TRANSITIONS: Readonly<Record<ContainerLifecycleState, rea
   FULLY_SECURED: ['UNLASHING'],
 };
 
-export type LashingStatus = 'LASHED' | 'UNLASHING' | 'UNLASHED' | 'SECURING';
+/**
+ * Lashing status, independent of the lifecycle (spec §8.2, §32.1). The
+ * lifecycle sets a default on each transition; the lashing system refines it
+ * (e.g. PARTIALLY_RELEASED while the crew is part way through).
+ */
+export type LashingStatus = 'LASHED' | 'UNLASHING' | 'PARTIALLY_RELEASED' | 'UNLASHED' | 'SECURING' | 'PARTIALLY_SECURED';
 export type SpreaderConnection = 'DISCONNECTED' | 'LOCKING' | 'CONNECTED' | 'UNLOCKING';
 export type PhysicalLocation = 'GROUND' | 'SPREADER' | 'SHIP' | 'TRUCK';
 export interface DamageCondition {
@@ -158,6 +163,10 @@ export class ContainerLifecycle {
 
   setSpreaderConnection(connection: SpreaderConnection): void {
     this.record.spreader = connection;
+  }
+
+  setLashing(status: LashingStatus): void {
+    this.record.lashing = status;
   }
 
   setLocation(location: PhysicalLocation): void {

@@ -8,7 +8,7 @@ import { TestOperator } from './autopilot';
 import { CargoWorld } from '../gameplay/simulation/CargoWorld';
 import { ContainerLifecycle } from '../gameplay/cargo/ContainerLifecycle';
 import { getContainerType } from '../gameplay/cargo/ContainerTypes';
-import { container } from './helpers';
+import { container, FAST_CREW } from './helpers';
 
 const SAFE_Y = 18;
 
@@ -21,15 +21,12 @@ const berth = (opts: { seed?: number; generation?: number; importShare?: number;
     hatchWorkBays: opts.hatchWorkBays ?? 0,
   });
   const crane = getCraneGeneration(opts.generation ?? 3);
-  const ops = new ShipOperations(plan, crane, { unlash: 2, secure: 1, hatch: 3 });
+  const ops = new ShipOperations(plan, crane, FAST_CREW);
   const [g0, g1] = ops.gantryRange();
   crane.gantry.travelMin = g0;
   crane.gantry.travelMax = g1;
   const sim = new CraneSimulation({ crane, world: ops.world, initialTrolleyPosition: 5, initialGantryPosition: 0, initialCableLength: 24 });
-  sim.onStep = (dt) => {
-    ops.craneZ = sim.state.gantry.position;
-    ops.update(dt);
-  };
+  ops.bindCrane(sim);
   return { plan, ops, sim, op: new TestOperator(sim) };
 };
 
@@ -45,7 +42,8 @@ describe('ship operations: crane working a real bay plan (spec §12, §26)', { t
       const bottom = c.position.y - c.instance.type.dimensions.height / 2;
       if (e.slot.tierIndex === 0) expect(bottom).toBeCloseTo(e.slot.zone === 'DECK' ? DECK_BASE_Y : ops.geometry.holdFloorY, 6);
     }
-    op.wait(2.5);
+    const anyCleared = () => ops.manifest.all().some((e) => e.lifecycle.state === 'CLEARED');
+    expect(op.waitUntil(anyCleared, 120)).toBe(true);
     const cleared = ops.manifest.all().filter((e) => e.lifecycle.state === 'CLEARED');
     expect(cleared.length).toBeGreaterThan(0);
     expect(cleared.every((e) => e.direction === 'IMPORT')).toBe(true);
@@ -68,7 +66,7 @@ describe('ship operations: crane working a real bay plan (spec §12, §26)', { t
 
   it('discharges a cleared container to the quay: lock, lift, carry, land, release, manifest updated', () => {
     const { ops, op, sim } = berth();
-    op.wait(2.5);
+    expect(op.waitUntil(() => ops.currentJob().status.startsWith('Cleared'), 120)).toBe(true);
     const job = ops.currentJob();
     expect(job.kind).toBe('DISCHARGE');
     const id = job.containerId!;
@@ -97,7 +95,7 @@ describe('ship operations: crane working a real bay plan (spec §12, §26)', { t
 
   it('will not release discharged cargo anywhere but the transfer lanes', () => {
     const { ops, op, sim } = berth();
-    op.wait(2.5);
+    expect(op.waitUntil(() => ops.currentJob().status.startsWith('Cleared'), 120)).toBe(true);
     const id = ops.currentJob().containerId!;
     const c = ops.world.get(id)!;
     op.moveAndLand(c.position.x, c.position.z, SAFE_Y);
@@ -145,8 +143,8 @@ describe('ship operations: crane working a real bay plan (spec §12, §26)', { t
     expect(e.slot).toEqual(slot);
     expect(ops.stowage.get(id)?.slot).toEqual(slot);
     expect(e.lifecycle.state).toBe('SECURING');
-    op.wait(1.5);
-    expect(e.lifecycle.state).toBe('FULLY_SECURED');
+    expect(ops.manifest.summary().loaded).toBe(0);
+    expect(op.waitUntil(() => e.lifecycle.state === 'FULLY_SECURED', 120)).toBe(true);
     expect(ops.manifest.summary().loaded).toBe(1);
   });
 });

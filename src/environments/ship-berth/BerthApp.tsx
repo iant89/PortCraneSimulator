@@ -7,7 +7,7 @@ import type { CameraMode } from '../shared/CraneScene';
 import type { RendererPreference } from '../../engine/rendering/createRenderer';
 import { CRANE_PRESETS, getCranePreset } from '../../gameplay/crane/cranePresets';
 import type { CareerSystem } from '../../gameplay/career/CareerSystem';
-import type { SaveSystem, ShiftRecord } from '../../gameplay/career/SaveSystem';
+import { isResumable, type SaveSystem, type ShiftRecord } from '../../gameplay/career/SaveSystem';
 import { factoryConfig } from '../../gameplay/career/CraneCatalogue';
 import type { CraneConfig } from '../../gameplay/crane/CraneConfig';
 import { PayTicker } from '../../ui/components/PayTicker';
@@ -42,6 +42,8 @@ interface Setup {
   scenario: BerthScenario;
   craneId: string;
   conditions: ShiftConditions;
+  /** Unfinished call being picked up from the save. */
+  resume?: ShiftRecord | null;
 }
 
 /** The scenario a saved shift was working, by its base id. */
@@ -53,6 +55,14 @@ export function BerthApp(props: BerthAppProps) {
   const quick = BERTH_SCENARIOS.find((s) => s.id === params.get('call'));
   const career = props.career ?? null;
   const [setup, setSetup] = useState<Setup | null>(() => {
+    if (props.resume && career && isResumable(props.resume)) {
+      // An unfinished call: the same ship, with the same crane if it is still owned, at the hour it was left.
+      const r = props.resume;
+      const base = scenarioById(r.scenarioId);
+      const scenario = { ...base, id: r.seed === base.options.seed ? base.id : `${base.id}-next`, options: { ...base.options, seed: r.seed } };
+      const craneId = career.state.cranes.some((c) => c.craneId === r.craneId) ? r.craneId : career.state.activeCraneId;
+      return { scenario, craneId, conditions: { startHour: r.startHour, weather: r.weather as ShiftConditions['weather'] }, resume: r };
+    }
     if (props.resume && career) {
       // The next ship for the same service, alongside at the hour the last shift ended.
       const base = scenarioById(props.resume.scenarioId);
@@ -74,6 +84,7 @@ export function BerthApp(props: BerthAppProps) {
       // The next ship comes alongside at whatever time the last one finished.
       career={props.career}
       saves={props.saves}
+      resume={setup.resume ?? null}
       onNextVessel={(hour) => setSetup({ scenario: nextVessel(setup.scenario), craneId: setup.craneId, conditions: { ...setup.conditions, startHour: hour } })}
     />
   );
@@ -159,7 +170,7 @@ const craneSummary = (c: CraneConfig) => {
   return `${c.trolley.maxSpeed.toFixed(1)} m/s trolley · ${c.hoist.maxRaiseSpeedEmpty.toFixed(2)} m/s hoist · ${Math.round(c.hoist.ratedCapacity / 1000)} t · anti-sway L${c.antiSwayLevel}${fitted ? ' · upgraded' : ''}`;
 };
 
-function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, conditions, onNextVessel, career, saves }: BerthAppProps & { scenario: BerthScenario; craneId: string; conditions: ShiftConditions; onNextVessel: (hour: number) => void }) {
+function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, conditions, onNextVessel, career, saves, resume }: BerthAppProps & { scenario: BerthScenario; craneId: string; conditions: ShiftConditions; onNextVessel: (hour: number) => void }) {
   const [jobCollapsed, setJobCollapsed] = useState(false);
   const [jobPos, setJobPos] = useState({ x: 0, y: 0 });
   const jobDrag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number } | null>(null);
@@ -197,7 +208,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
   useEffect(() => {
     const crane: CraneConfig = career ? career.craneConfig(craneId) : getCranePreset(craneId);
     const base = scenario.id.replace(/-next$/, '');
-    const rt = new BerthRuntime(crane, scenario, conditions, career ? { career, saves: saves ?? null, setup: { scenarioId: base, seed: scenario.options.seed ?? 1, craneId, startHour: conditions.startHour, weather: conditions.weather } } : null);
+    const rt = new BerthRuntime(crane, scenario, conditions, career ? { career, saves: saves ?? null, setup: { scenarioId: base, seed: scenario.options.seed ?? 1, craneId, startHour: conditions.startHour, weather: conditions.weather }, resume } : null);
     rt.mount(canvas.current!, rendererPreference()).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     const unsub = rt.subscribe((t) => {
       setTelemetry(t);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SandboxApp } from './environments/physics-sandbox/SandboxApp';
 import { BerthApp } from './environments/ship-berth/BerthApp';
+import { ArcadeApp } from './environments/arcade/ArcadeApp';
 import { MenuBackground } from './ui/menu/MenuBackground';
 import { MainMenu } from './ui/menu/MainMenu';
 import { PauseMenu } from './ui/menu/PauseMenu';
@@ -9,10 +10,10 @@ import { applySettings, loadSettings, saveSettings, type UserSettings } from './
 import { WorkshopScreen, credits } from './ui/career/WorkshopScreen';
 import { CareerStatsScreen } from './ui/career/CareerStatsScreen';
 import { CareerSystem, newCareer } from './gameplay/career/CareerSystem';
-import { SaveSystem, type ShiftRecord } from './gameplay/career/SaveSystem';
+import { isResumable, SaveSystem, type ShiftRecord } from './gameplay/career/SaveSystem';
 import { factoryConfig } from './gameplay/career/CraneCatalogue';
 
-type Route = 'main' | 'sandbox' | 'berth' | 'workshop' | 'stats';
+type Route = 'main' | 'sandbox' | 'berth' | 'arcade' | 'workshop' | 'stats';
 type Overlay = null | 'pause' | 'settings';
 
 // Apply stored graphics and key bindings before any renderer or input system is created.
@@ -32,7 +33,7 @@ export function App() {
   // `?start=berth` / `?start=sandbox` skips the main menu (development and browser tests).
   const [route, setRoute] = useState<Route>(() => {
     const start = params.get('start');
-    return start === 'berth' || start === 'sandbox' || start === 'workshop' || start === 'stats' ? start : 'main';
+    return start === 'berth' || start === 'sandbox' || start === 'arcade' || start === 'workshop' || start === 'stats' ? start : 'main';
   });
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [tab, setTab] = useState<SettingsTab>('graphics');
@@ -79,7 +80,7 @@ export function App() {
     saveSettings(s);
   }, []);
 
-  const inGame = route === 'sandbox' || route === 'berth';
+  const inGame = route === 'sandbox' || route === 'berth' || route === 'arcade';
   const menuOpen = inGame && overlay !== null;
 
   useEffect(() => {
@@ -113,13 +114,17 @@ export function App() {
 
   const active = career ? factoryConfig(career.state.activeCraneId) : null;
   const careerLine = career && active ? `${credits(career.balance)} · Gen ${active.generation} ${active.name}` : null;
-  const continueHint = lastShift ? `Next ship after ${lastShift.vessel || 'your last call'} · ${String(Math.floor(lastShift.startHour)).padStart(2, '0')}:${String(Math.floor((lastShift.startHour % 1) * 60)).padStart(2, '0')}` : 'Back to the berth';
+  const clock = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+  const continueHint = isResumable(lastShift)
+    ? `Back to ${lastShift.vessel || 'your ship'} · ${lastShift.progress.discharged.length + lastShift.progress.loaded.length} moves done · ${clock(lastShift.startHour)}`
+    : lastShift ? `Next ship after ${lastShift.vessel || 'your last call'} · ${String(Math.floor(lastShift.startHour)).padStart(2, '0')}:${String(Math.floor((lastShift.startHour % 1) * 60)).padStart(2, '0')}` : 'Back to the berth';
 
   const berthCareer = practiceQuickStart ? null : career;
 
   return (
     <>
       {route === 'sandbox' && <SandboxApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} />}
+      {route === 'arcade' && <ArcadeApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} onExit={goMain} />}
       {route === 'berth' && (
         <BerthApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} onExit={goMain} career={berthCareer} saves={saves} resume={resume} />
       )}
@@ -171,6 +176,7 @@ export function App() {
                 ensureCareer();
                 setRoute('workshop');
               }}
+              onArcade={() => { setOverlay(null); setRoute('arcade'); }}
               onStats={() => setRoute('stats')}
               onSandbox={() => { setOverlay(null); setRoute('sandbox'); }}
               onSettings={() => openSettings('graphics', 'main')}
@@ -183,7 +189,12 @@ export function App() {
       {inGame && overlay === 'pause' && (
         <PauseMenu
           onResume={() => setOverlay(null)}
-          onRestart={() => { setSceneKey((k) => k + 1); setOverlay(null); }}
+          onRestart={() => {
+            // A resumed call restarts from its latest checkpoint, never an older one (moves already paid stay done).
+            if (resume) setResume(saves.load()?.shift ?? null);
+            setSceneKey((k) => k + 1);
+            setOverlay(null);
+          }}
           onSettings={() => openSettings('graphics', 'pause')}
           onControls={() => openSettings('controls', 'pause')}
           onMainMenu={goMain}

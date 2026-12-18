@@ -9,6 +9,8 @@ export interface ShiftSetup {
   craneId: string;
   startHour: number;
   weather: string;
+  /** Heaviest gross mass the call's cargo was generated for. */
+  maxGrossMass?: number;
 }
 
 /**
@@ -31,11 +33,19 @@ export class CareerSession {
     readonly saves: SaveSystem | null,
     /** Time of day now (h), so a resumed career picks up at the hour it was left. */
     private readonly timeOfDay: (() => number) | null = null,
+    /** The saved shift this one carries on (an unfinished call): its pay slip continues. */
+    resumed: ShiftRecord | null = null,
   ) {
     const generation = career.craneConfig(setup.craneId).generation;
     this.ledger = new ShiftLedger(generation, () => ops.time).bind(ops);
     this.lastOpsTime = ops.time;
-    career.startShift();
+    if (resumed && ops.resumed) {
+      // Same shift, picked up again: no new shift on the record, the pay slip carries on.
+      if (resumed.ledger) {
+        this.ledger.restore(resumed.ledger.totals, resumed.ledger.entries);
+        this.recent.push(...resumed.ledger.entries.slice(-12).reverse());
+      }
+    } else career.startShift();
     this.unsub.push(
       this.ledger.subscribe((entries, record) => {
         this.tickTime();
@@ -65,6 +75,8 @@ export class CareerSession {
       vessel: this.ops.plan.identity.name,
       complete: this.ops.phase === 'COMPLETE',
       savedAt: new Date().toISOString(),
+      progress: this.ops.phase === 'COMPLETE' ? null : this.ops.progress(),
+      ledger: { totals: { ...this.ledger.totals }, entries: this.ledger.entries.slice(-400) },
     };
   }
 

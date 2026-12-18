@@ -111,6 +111,18 @@ export class ShiftLedger {
     readonly economy: EconomyConfig = ECONOMY,
   ) {}
 
+  /** Carry on a resumed shift's pay slip (from a save): the totals and the entries so far. */
+  restore(totals: Partial<LedgerTotals>, entries: readonly LedgerEntry[]): void {
+    for (const k of Object.keys(this.totals) as Array<keyof LedgerTotals>) {
+      const v = totals[k];
+      if (typeof v === 'number' && Number.isFinite(v)) this.totals[k] = v;
+    }
+    for (const e of entries) {
+      this.entries.push({ ...e, id: this.nextId++ });
+    }
+    this.version++;
+  }
+
   /** Listen to the CMS's records for a port call. */
   bind(ops: ShipOperations): this {
     this.unbind?.();

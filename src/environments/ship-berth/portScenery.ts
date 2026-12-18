@@ -23,7 +23,7 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
  * A simplified quay crane (same proportions as the player's) at gantry
  * position z. Idle cranes park with the boom luffed up.
  */
-export const buildNeighbourCrane = (z: number, boomUp: boolean, paint = 0xd9dde0, accent = 0xc23b2a): THREE.Group => {
+export const buildNeighbourCrane = (z: number, boomUp: boolean, paint = 0xd9dde0, accent = 0xc23b2a, working = false, phase = 0): THREE.Group => {
   const g = new THREE.Group();
   const steel = new THREE.MeshStandardMaterial({ color: paint, roughness: 0.6, metalness: 0.3 });
   const S = new Batch(steel);
@@ -63,7 +63,7 @@ export const buildNeighbourCrane = (z: number, boomUp: boolean, paint = 0xd9dde0
     S.tube(v(waterX, girderY, gz), v(tip.x, tip.y, gz), 0.75, 4);
     R.tube(apex, v(boomUp ? tip.x : tip.x - 2, tip.y + 1, gz), 0.25);
   }
-  if (!boomUp) {
+  if (!boomUp && !working) {
     // Trolley parked over the ship and its hanging spreader.
     D.box(6.5, 1.6, 6.4, 30, girderY + 1.9, 0);
     D.box(2.3, 1.0, 12.2, 30, 22, 0);
@@ -75,8 +75,74 @@ export const buildNeighbourCrane = (z: number, boomUp: boolean, paint = 0xd9dde0
     const m = b.mesh();
     if (m) g.add(m);
   }
+  if (!boomUp && working) addWorkingTrolley(g, phase);
   g.position.z = z;
   return g;
+};
+
+/** Seconds a working crane takes for one ship-to-quay cycle. */
+const CYCLE = 64;
+
+/**
+ * Trolley, hoist ropes, spreader and a box that cycles between the ship deck
+ * and the quay. Installs g.userData.animate(timeSeconds); purely visual.
+ */
+const addWorkingTrolley = (g: THREE.Group, phase: number): void => {
+  const girderY = 47.6;
+  const dark = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.6, metalness: 0.4 });
+  const trolley = new THREE.Group();
+  trolley.add(new THREE.Mesh(new THREE.BoxGeometry(6.5, 1.6, 6.4), dark));
+  trolley.position.y = girderY + 1.9;
+  const spreader = new THREE.Group();
+  spreader.add(new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.0, 12.2), dark));
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(2.438, 2.591, 12.192),
+    new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.3 }),
+  );
+  box.position.y = -1.8;
+  box.castShadow = true;
+  spreader.add(box);
+  const ropeGeo = new THREE.CylinderGeometry(0.05, 0.05, 1, 4);
+  const ropes = [-1, 1].map((dx) => {
+    const r = new THREE.Mesh(ropeGeo, dark);
+    r.userData.dynamic = true;
+    g.add(r);
+    return { r, dx };
+  });
+  g.add(trolley, spreader);
+  const palette = CONTAINER_COLORS.map((c) => new THREE.Color(c));
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * ease(Math.min(1, Math.max(0, t)));
+  const SHIP_X = 33, QUAY_X = 6, TOP_Y = 26, SHIP_Y = 15, QUAY_Y = 3.3;
+  // Phases of one cycle (fractions): lower, hoist, traverse, lower, release/raise, return.
+  const keys = [0, 0.1, 0.22, 0.5, 0.62, 0.74, 1];
+  let lastCycle = -1;
+  g.userData.animate = (time: number) => {
+    const u = (((time + phase * CYCLE) % CYCLE) + CYCLE) % CYCLE / CYCLE;
+    const cycle = Math.floor((time + phase * CYCLE) / CYCLE);
+    if (cycle !== lastCycle) {
+      lastCycle = cycle;
+      (box.material as THREE.MeshStandardMaterial).color.copy(palette[Math.abs(Math.floor(hash(cycle + phase * 97) * 1000)) % palette.length]);
+    }
+    const seg = (i: number) => (u - keys[i]) / (keys[i + 1] - keys[i]);
+    let x = SHIP_X, y = TOP_Y, loaded = true;
+    if (u < keys[1]) { y = lerp(TOP_Y, SHIP_Y, seg(0)); loaded = false; }
+    else if (u < keys[2]) { y = lerp(SHIP_Y, TOP_Y, seg(1)); }
+    else if (u < keys[3]) { x = lerp(SHIP_X, QUAY_X, seg(2)); }
+    else if (u < keys[4]) { x = QUAY_X; y = lerp(TOP_Y, QUAY_Y, seg(3)); }
+    else if (u < keys[5]) { x = QUAY_X; y = lerp(QUAY_Y, TOP_Y, seg(4)); loaded = false; }
+    else { x = lerp(QUAY_X, SHIP_X, seg(5)); loaded = false; }
+    // Loaded phase on the way down to the ship: the box rides only after pickup.
+    if (u < keys[1]) loaded = u > keys[1] - 0.005;
+    box.visible = loaded;
+    trolley.position.x = x;
+    spreader.position.set(x, y, 0);
+    for (const { r, dx } of ropes) {
+      const top = girderY;
+      r.scale.y = Math.max(0.1, top - y);
+      r.position.set(x + dx, (top + y) / 2, 0);
+    }
+  };
 };
 
 /** A container ship alongside a neighbouring berth: hull, deck stacks and accommodation. */

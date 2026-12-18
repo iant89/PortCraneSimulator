@@ -9,7 +9,7 @@ import { applySettings, loadSettings, saveSettings, type UserSettings } from './
 import { WorkshopScreen, credits } from './ui/career/WorkshopScreen';
 import { CareerStatsScreen } from './ui/career/CareerStatsScreen';
 import { CareerSystem, newCareer } from './gameplay/career/CareerSystem';
-import { SaveSystem, type ShiftRecord } from './gameplay/career/SaveSystem';
+import { isResumable, SaveSystem, type ShiftRecord } from './gameplay/career/SaveSystem';
 import { factoryConfig } from './gameplay/career/CraneCatalogue';
 
 type Route = 'main' | 'sandbox' | 'berth' | 'workshop' | 'stats';
@@ -113,7 +113,10 @@ export function App() {
 
   const active = career ? factoryConfig(career.state.activeCraneId) : null;
   const careerLine = career && active ? `${credits(career.balance)} · Gen ${active.generation} ${active.name}` : null;
-  const continueHint = lastShift ? `Next ship after ${lastShift.vessel || 'your last call'} · ${String(Math.floor(lastShift.startHour)).padStart(2, '0')}:${String(Math.floor((lastShift.startHour % 1) * 60)).padStart(2, '0')}` : 'Back to the berth';
+  const clock = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+  const continueHint = isResumable(lastShift)
+    ? `Back to ${lastShift.vessel || 'your ship'} · ${lastShift.progress.discharged.length + lastShift.progress.loaded.length} moves done · ${clock(lastShift.startHour)}`
+    : lastShift ? `Next ship after ${lastShift.vessel || 'your last call'} · ${String(Math.floor(lastShift.startHour)).padStart(2, '0')}:${String(Math.floor((lastShift.startHour % 1) * 60)).padStart(2, '0')}` : 'Back to the berth';
 
   const berthCareer = practiceQuickStart ? null : career;
 
@@ -183,7 +186,12 @@ export function App() {
       {inGame && overlay === 'pause' && (
         <PauseMenu
           onResume={() => setOverlay(null)}
-          onRestart={() => { setSceneKey((k) => k + 1); setOverlay(null); }}
+          onRestart={() => {
+            // A resumed call restarts from its latest checkpoint, never an older one (moves already paid stay done).
+            if (resume) setResume(saves.load()?.shift ?? null);
+            setSceneKey((k) => k + 1);
+            setOverlay(null);
+          }}
           onSettings={() => openSettings('graphics', 'pause')}
           onControls={() => openSettings('controls', 'pause')}
           onMainMenu={goMain}

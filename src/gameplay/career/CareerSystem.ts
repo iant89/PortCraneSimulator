@@ -184,7 +184,7 @@ export class CareerSystem {
     const cat = getCategory(category);
     let tier = (owned.upgrades[category] ?? 0) + 1;
     // Skip tiers the factory fit already covers (nothing to buy there).
-    while (tier <= cat.tiers.length && tierRedundant(craneId, category, tier)) tier++;
+    while (tier <= cat.tiers.length && !tierBlocked(craneId, category, tier) && tierRedundant(craneId, category, tier)) tier++;
     if (tier > cat.tiers.length) return { ok: false, reason: 'Fully upgraded' };
     const blocked = tierBlocked(craneId, category, tier);
     if (blocked) return { ok: false, reason: blocked, tier };

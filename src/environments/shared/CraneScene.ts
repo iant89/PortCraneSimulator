@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { CraneRenderState } from '../../gameplay/simulation/CraneSimulation';
-import type { CraneConfig } from '../../gameplay/crane/CraneConfig';
+import { appearanceOf, cabOf, type CraneAppearance, type CraneConfig } from '../../gameplay/crane/CraneConfig';
 import type { ContainerInstance } from '../../gameplay/cargo/ContainerTypes';
 import type { CraneInput } from '../../gameplay/input/CraneInput';
 import { CAB_EYE, OperatorCab, type CabControlsState } from './OperatorCab';
@@ -75,14 +75,18 @@ export const containerTexture = (label: string, color: string) => {
   return tex;
 };
 
-export type CameraMode = 'cab' | 'orbit' | 'side';
+/** cctv: the trolley camera looking down the ropes (only on cranes fitted with one). */
+export type CameraMode = 'cab' | 'orbit' | 'side' | 'cctv';
 
 export abstract class CraneScene {
   readonly scene = new THREE.Scene();
   readonly cameras: Record<CameraMode, THREE.PerspectiveCamera>;
   private readonly crane = new THREE.Group();
   private readonly trolley = new THREE.Group();
-  readonly cab = new OperatorCab();
+  readonly cab: OperatorCab;
+  /** The crane has a trolley CCTV camera (cab upgrade). */
+  readonly hasCctv: boolean;
+  readonly look: CraneAppearance;
   private readonly spreader = new THREE.Group();
   /** The handled container (the focused one in the sandbox; only a hoisted one at the berth). */
   protected readonly container = new THREE.Group();
@@ -110,6 +114,16 @@ export abstract class CraneScene {
 
   constructor(config: CraneConfig, containerInstance: ContainerInstance) {
     this.suspensionHeight = config.structure.suspensionHeight;
+    this.look = appearanceOf(config);
+    const cabFit = cabOf(config);
+    this.hasCctv = cabFit.cctv;
+    this.cab = new OperatorCab({
+      style: this.look.cab,
+      shellColor: this.look.cab === 'classic' ? '#cfc6a8' : '#e4e3dd',
+      trimColor: this.look.accent,
+      instrumentation: cabFit.instrumentation,
+      floorWindow: cabFit.floorWindow,
+    });
 
     this.scene.background = new THREE.Color(0x9fb8cc);
     this.scene.fog = new THREE.Fog(0x9fb8cc, 180, 650);
@@ -149,7 +163,18 @@ export abstract class CraneScene {
       cab: new THREE.PerspectiveCamera(78, aspect, 0.05, 1500),
       orbit: new THREE.PerspectiveCamera(50, aspect, 0.5, 2000),
       side: new THREE.PerspectiveCamera(40, aspect, 0.5, 2000),
+      cctv: new THREE.PerspectiveCamera(46, aspect, 0.2, 400),
     };
+    // Trolley CCTV: under the sheave housing, looking straight down the ropes.
+    const cctv = this.cameras.cctv;
+    cctv.position.set(0.4, this.suspensionHeight - 0.2, 1.9);
+    cctv.rotation.set(-Math.PI / 2, 0, -Math.PI / 2);
+    this.trolley.add(cctv);
+    if (this.hasCctv) {
+      const housing = box(0.35, 0.3, 0.45, mat(0xdedede, 0.4, 0.3));
+      housing.position.set(0.4, this.suspensionHeight + 0.05, 1.9);
+      this.trolley.add(housing);
+    }
     this.cameras.orbit.position.set(-55, 45, 75);
     this.cab.group.add(this.cameras.cab);
     this.cameras.cab.position.copy(CAB_EYE);
@@ -214,8 +239,11 @@ export abstract class CraneScene {
   }
 
   private buildCrane(): void {
-    const steel = mat(0xd9dde0, 0.55, 0.35);
-    const red = mat(0xc23b2a, 0.6, 0.3);
+    const look = this.look;
+    const hex = (c: string) => new THREE.Color(c).getHex();
+    const lattice = look.boom === 'lattice';
+    const steel = mat(hex(look.paint), lattice ? 0.75 : 0.55, lattice ? 0.2 : 0.35);
+    const red = mat(hex(look.accent), 0.6, 0.3);
     const dark = mat(0x3a3f44, 0.6, 0.4);
 
     // Legs and sill beams.
@@ -241,12 +269,39 @@ export abstract class CraneScene {
       tie.position.set(0, PORTAL_Y - 0.5, z);
       this.crane.add(tie);
     }
-    // Boom girders (trolley runs on these).
+    // Boom girders (trolley runs on these): riveted lattice trusses on old cranes, welded box girders on modern ones.
     const girderY = this.suspensionHeight + 1.6;
     for (const z of [-GIRDER_Z, GIRDER_Z]) {
-      const g = box(BOOM_TIP_X - BOOM_BACK_X, 2.2, 1.0, steel);
-      g.position.set((BOOM_TIP_X + BOOM_BACK_X) / 2, girderY, z);
-      this.crane.add(g);
+      if (lattice) {
+        const len = BOOM_TIP_X - BOOM_BACK_X;
+        for (const dy of [-0.95, 0.95]) {
+          const chord = box(len, 0.35, 0.7, steel);
+          chord.position.set((BOOM_TIP_X + BOOM_BACK_X) / 2, girderY + dy, z);
+          this.crane.add(chord);
+        }
+        const panel = 2.5;
+        for (let x = BOOM_BACK_X, i = 0; x < BOOM_TIP_X - 0.1; x += panel, i++) {
+          const x1 = Math.min(BOOM_TIP_X, x + panel);
+          const up = i % 2 === 0;
+          this.crane.add(strut(new THREE.Vector3(x, girderY + (up ? -0.8 : 0.8), z), new THREE.Vector3(x1, girderY + (up ? 0.8 : -0.8), z), 0.09, steel));
+          this.crane.add(strut(new THREE.Vector3(x, girderY - 0.8, z), new THREE.Vector3(x, girderY + 0.8, z), 0.07, steel));
+        }
+      } else {
+        const g = box(BOOM_TIP_X - BOOM_BACK_X, 2.2, 1.0, steel);
+        g.position.set((BOOM_TIP_X + BOOM_BACK_X) / 2, girderY, z);
+        this.crane.add(g);
+      }
+    }
+    if (lattice) {
+      // Cross-bracing between the leg pairs (old portal frames are braced, not stiff boxes).
+      for (const x of [LANDSIDE_LEG_X, WATERSIDE_LEG_X]) {
+        this.crane.add(strut(new THREE.Vector3(x, 10, -LEG_Z), new THREE.Vector3(x, PORTAL_Y - 2, LEG_Z), 0.22, steel));
+        this.crane.add(strut(new THREE.Vector3(x, 10, LEG_Z), new THREE.Vector3(x, PORTAL_Y - 2, -LEG_Z), 0.22, steel));
+      }
+      for (const z of [-LEG_Z, LEG_Z]) {
+        this.crane.add(strut(new THREE.Vector3(LANDSIDE_LEG_X, 10, z), new THREE.Vector3(WATERSIDE_LEG_X, PORTAL_Y - 2, z), 0.2, steel));
+        this.crane.add(strut(new THREE.Vector3(WATERSIDE_LEG_X, 10, z), new THREE.Vector3(LANDSIDE_LEG_X, PORTAL_Y - 2, z), 0.2, steel));
+      }
     }
     // Boom supports from portal to girders.
     for (const x of [LANDSIDE_LEG_X, WATERSIDE_LEG_X]) {
@@ -266,7 +321,7 @@ export abstract class CraneScene {
       this.crane.add(strut(apex, new THREE.Vector3(BOOM_BACK_X + 1, girderY + 1, z), 0.3, steel));
     }
     // Machinery house at the back of the boom.
-    const house = box(10, 4.5, 8, mat(0xe4e2da, 0.7, 0.1));
+    const house = box(10, 4.5, 8, mat(lattice ? 0x8a8576 : 0xe4e2da, 0.7, 0.1));
     house.position.set(BOOM_BACK_X + 5, girderY + 3.3, 0);
     this.crane.add(house);
     const stripe = box(10.05, 0.6, 8.05, red);
@@ -274,7 +329,7 @@ export abstract class CraneScene {
     this.crane.add(stripe);
 
     // Trolley (rides on top of girders; sheaves at suspension height).
-    const frame = box(6.5, 1.6, GIRDER_Z * 2 + 1.6, mat(0x3d5f86, 0.55, 0.35));
+    const frame = box(6.5, 1.6, GIRDER_Z * 2 + 1.6, mat(hex(look.trolley), 0.55, 0.35));
     frame.position.set(0, girderY + 1.9, 0);
     this.trolley.add(frame);
     const sheaveHousing = box(3, 1.8, 3.2, dark);

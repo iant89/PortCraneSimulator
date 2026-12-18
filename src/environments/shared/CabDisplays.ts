@@ -9,7 +9,7 @@ export interface InstrumentData {
   mode: string;
   /** Elapsed shift time, s. */
   shiftTime: number;
-  /** Earnings so far, or null before the career system exists (Stage 8). */
+  /** Shift earnings (net, cr), or null outside a career shift. */
   earnings: number | null;
   cargoAssignment: string | null;
   /** Ground crew clearance; null until the crew system exists (Stage 4). */
@@ -42,13 +42,20 @@ const clock = (seconds: number) => {
 
 const compass = (deg: number) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 
-/** Two canvas-backed screens in the cab: crane management and spreader status. */
+/**
+ * Two canvas-backed instrument faces in the cab. What they can show depends
+ * on the crane's instrumentation (spec §19.2 OPERATOR CAB):
+ * 0 analogue dials and lamps (the old crane), 1 digital readouts,
+ * 2 the crane management terminal, 3 the terminal with a live sway trace.
+ */
 export class CabDisplays {
   private readonly mainCanvas = makeCanvas();
   private readonly spreaderCanvas = makeCanvas();
   readonly textures: { main: THREE.CanvasTexture; spreader: THREE.CanvasTexture };
+  private readonly swayTrace: Array<{ x: number; z: number }> = [];
+  private lastTraceTime = -Infinity;
 
-  constructor() {
+  constructor(readonly level: 0 | 1 | 2 | 3 = 2) {
     const tex = (c: HTMLCanvasElement) => {
       const t = new THREE.CanvasTexture(c);
       t.colorSpace = THREE.SRGBColorSpace;
@@ -59,8 +66,21 @@ export class CabDisplays {
   }
 
   draw(d: InstrumentData): void {
-    this.drawMain(d);
-    this.drawSpreader(d);
+    if (d.sim.time - this.lastTraceTime >= 0.1 || d.sim.time < this.lastTraceTime) {
+      this.lastTraceTime = d.sim.time;
+      this.swayTrace.push({ x: d.sim.load.swingAngleX, z: d.sim.load.swingAngleZ });
+      if (this.swayTrace.length > 150) this.swayTrace.shift();
+    }
+    if (this.level === 0) {
+      this.drawDials(d);
+      this.drawLampPanel(d);
+    } else if (this.level === 1) {
+      this.drawReadouts(d);
+      this.drawSpreader(d);
+    } else {
+      this.drawMain(d);
+      this.drawSpreader(d);
+    }
     this.textures.main.needsUpdate = true;
     this.textures.spreader.needsUpdate = true;
   }
@@ -104,7 +124,7 @@ export class CabDisplays {
     this.field(g, col[1], 118, 'WIND', `${s.wind.speed.toFixed(1)} m/s`, s.wind.speed > 15 ? RED : s.wind.speed > 10 ? AMBER : GREEN);
     this.field(g, col[2], 118, 'ANTI-SWAY', s.antiSway.active ? `L${s.antiSway.level} ON` : 'MANUAL', s.antiSway.active ? GREEN : AMBER);
     this.field(g, col[0], 180, 'MODE', e ? 'E-STOP' : d.mode, e ? RED : GREEN);
-    this.field(g, col[1], 180, 'EARNINGS', d.earnings === null ? '— —' : `$${d.earnings.toFixed(0)}`, d.earnings === null ? DIM : GREEN);
+    this.field(g, col[1], 180, 'EARNINGS', d.earnings === null ? '— —' : `${Math.round(d.earnings).toLocaleString('en-GB')} cr`, d.earnings === null ? DIM : d.earnings < 0 ? RED : GREEN);
     this.field(g, col[2], 180, 'HANDLED', String(d.containersHandled));
 
     // Wind direction rose.
@@ -126,10 +146,11 @@ export class CabDisplays {
     g.fillStyle = DIM;
     g.fillText(`FROM ${compass(s.wind.directionDeg)}`, cx - 30, cy + 48 > H ? H - 4 : cy + 48);
 
-    // Trolley / hoist position diagram.
+    // Trolley / hoist position diagram (narrower when the sway trace is fitted).
     const x0 = 14;
     const y0 = 238;
-    const width = 380;
+    const width = this.level >= 3 ? 200 : 380;
+    if (this.level >= 3) this.drawSwayTrace(g, 226, y0, 168, 70);
     g.strokeStyle = DIM;
     g.lineWidth = 2;
     g.strokeRect(x0, y0, width, 70);
@@ -243,6 +264,176 @@ export class CabDisplays {
       g.fillStyle = RED;
       g.font = `bold 14px ${FONT}`;
       g.fillText(`HARD LANDING ${rec.damage.worstImpactSpeed.toFixed(2)} m/s`, 14, 290);
+    }
+  }
+
+  /** Live sway angle trace (load monitoring, instrumentation level 3). */
+  private drawSwayTrace(g: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number) {
+    g.strokeStyle = DIM;
+    g.lineWidth = 2;
+    g.strokeRect(x0, y0, w, h);
+    g.beginPath();
+    g.moveTo(x0, y0 + h / 2);
+    g.lineTo(x0 + w, y0 + h / 2);
+    g.lineWidth = 1;
+    g.stroke();
+    const scale = (h / 2 - 4) / (3 * (Math.PI / 180)); // ±3° full scale
+    const n = this.swayTrace.length;
+    for (const [key, color] of [
+      ['x', AMBER],
+      ['z', BLUE],
+    ] as const) {
+      g.strokeStyle = color;
+      g.lineWidth = 2;
+      g.beginPath();
+      this.swayTrace.forEach((p, i) => {
+        const px = x0 + (i / 149) * w;
+        const py = y0 + h / 2 - Math.max(-h / 2 + 2, Math.min(h / 2 - 2, p[key] * scale));
+        if (i === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      });
+      g.stroke();
+    }
+    const last = n ? this.swayTrace[n - 1] : { x: 0, z: 0 };
+    g.font = `11px ${FONT}`;
+    g.fillStyle = DIM;
+    g.fillText(`SWAY ${((Math.hypot(last.x, last.z) * 180) / Math.PI).toFixed(1)}°  ±3°`, x0 + 4, y0 + 11);
+  }
+
+  /** Instrumentation level 1: plain digital readouts, no CMS functions. */
+  private drawReadouts(d: InstrumentData) {
+    const g = this.mainCanvas.getContext('2d')!;
+    const s = d.sim;
+    this.frame(g, 'DIGITAL READOUT', clock(d.shiftTime));
+    const big = (x: number, y: number, label: string, value: string, color = GREEN) => {
+      g.font = `13px ${FONT}`;
+      g.fillStyle = DIM;
+      g.fillText(label, x, y);
+      g.fillStyle = '#0a1310';
+      g.fillRect(x - 4, y + 10, 230, 56);
+      g.font = `bold 40px ${FONT}`;
+      g.fillStyle = color;
+      g.fillText(value, x + 4, y + 40);
+    };
+    big(16, 58, 'HOIST HEIGHT  m', s.loadClearance.toFixed(1));
+    big(268, 58, 'TROLLEY  m', s.trolley.position.toFixed(1));
+    big(16, 150, 'LOAD CELL  t', (s.hoist.measuredPayload / 1000).toFixed(1), s.hoist.overload ? RED : GREEN);
+    big(268, 150, 'GANTRY  m', s.gantry.position.toFixed(1));
+    g.font = `bold 16px ${FONT}`;
+    g.fillStyle = s.emergencyStop || s.hoist.overload ? RED : DIM;
+    g.fillText(s.emergencyStop ? 'E-STOP' : s.hoist.overload ? 'OVERLOAD TRIP' : s.antiSway.active ? `SWAY ASSIST L${s.antiSway.level}` : 'NO SWAY CONTROL', 16, 266);
+    g.fillStyle = d.earnings === null ? DIM : d.earnings < 0 ? RED : GREEN;
+    g.fillText(d.earnings === null ? '' : `SHIFT ${Math.round(d.earnings).toLocaleString('en-GB')} cr`, 268, 266);
+    g.fillStyle = DIM;
+    g.fillText(`HANDLED ${d.containersHandled}`, 268, 294);
+  }
+
+  /** Instrumentation level 0: analogue dials on a painted steel panel. */
+  private drawDials(d: InstrumentData) {
+    const g = this.mainCanvas.getContext('2d')!;
+    const s = d.sim;
+    g.fillStyle = '#4b4f47';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = '#3e423b';
+    for (let y = 0; y < H; y += 6) g.fillRect(0, y, W, 1);
+    const dial = (cx: number, cy: number, r: number, label: string, value: number, max: number, redFrom: number | null, unit: string) => {
+      g.fillStyle = '#ece6d4';
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#1d1d1b';
+      g.lineWidth = 5;
+      g.stroke();
+      const a0 = Math.PI * 0.75;
+      const span = Math.PI * 1.5;
+      if (redFrom !== null) {
+        g.strokeStyle = '#c0392b';
+        g.lineWidth = 6;
+        g.beginPath();
+        g.arc(cx, cy, r - 10, a0 + span * (redFrom / max), a0 + span);
+        g.stroke();
+      }
+      g.strokeStyle = '#1d1d1b';
+      g.lineWidth = 2;
+      for (let i = 0; i <= 10; i++) {
+        const a = a0 + (span * i) / 10;
+        const inner = r - (i % 5 === 0 ? 18 : 12);
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6));
+        g.lineTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+        g.stroke();
+      }
+      g.font = `bold 12px Georgia, serif`;
+      g.fillStyle = '#1d1d1b';
+      g.textAlign = 'center';
+      g.fillText(label, cx, cy + r * 0.42);
+      g.font = `10px Georgia, serif`;
+      g.fillText(`0 – ${max} ${unit}`, cx, cy + r * 0.62);
+      const a = a0 + span * Math.max(0, Math.min(1, value / max));
+      g.strokeStyle = '#a3241a';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(cx + Math.cos(a) * (r - 14), cy + Math.sin(a) * (r - 14));
+      g.stroke();
+      g.fillStyle = '#1d1d1b';
+      g.beginPath();
+      g.arc(cx, cy, 5, 0, Math.PI * 2);
+      g.fill();
+      g.textAlign = 'left';
+    };
+    dial(90, 120, 76, 'ROPE OUT', s.hoist.cableLength, 60, null, 'm');
+    dial(256, 120, 76, 'TROLLEY', s.trolley.position + 20, 80, null, 'm');
+    dial(422, 120, 76, 'LOAD', s.hoist.measuredPayload / 1000, 40, 30, 't');
+    // Maker's plate.
+    g.fillStyle = '#b89a52';
+    g.fillRect(150, 236, 212, 34);
+    g.fillStyle = '#2a2414';
+    g.font = `bold 13px Georgia, serif`;
+    g.textAlign = 'center';
+    g.fillText('ARDEN ENGINEERING · 1974', 256, 258);
+    g.textAlign = 'left';
+    g.fillStyle = '#d9d2bd';
+    g.font = `12px Georgia, serif`;
+    g.fillText(s.emergencyStop ? 'EMERGENCY STOP SET' : s.hoist.overload ? 'OVERLOAD TRIPPED' : s.antiSway.active ? `SWAY ASSIST L${s.antiSway.level}` : 'NO SWAY CONTROL FITTED', 18, 300);
+  }
+
+  /** Instrumentation level 0: the spreader is three lamps on a panel. */
+  private drawLampPanel(d: InstrumentData) {
+    const g = this.spreaderCanvas.getContext('2d')!;
+    const sp = d.sim.spreader;
+    g.fillStyle = '#4b4f47';
+    g.fillRect(0, 0, W, H);
+    const lamp = (cx: number, label: string, on: boolean, color: string) => {
+      g.fillStyle = '#20221f';
+      g.beginPath();
+      g.arc(cx, 120, 50, 0, Math.PI * 2);
+      g.fill();
+      const grad = g.createRadialGradient(cx - 12, 108, 4, cx, 120, 42);
+      grad.addColorStop(0, on ? '#ffffff' : '#4a4a44');
+      grad.addColorStop(0.35, on ? color : '#33332f');
+      grad.addColorStop(1, on ? color : '#262622');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(cx, 120, 40, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#b89a52';
+      g.fillRect(cx - 62, 186, 124, 28);
+      g.fillStyle = '#2a2414';
+      g.font = `bold 14px Georgia, serif`;
+      g.textAlign = 'center';
+      g.fillText(label, cx, 205);
+      g.textAlign = 'left';
+    };
+    lamp(90, 'LANDED', sp.landed, '#ffb020');
+    lamp(256, 'LOCKED', sp.twistlockState === 'LOCKED', '#2ee86b');
+    lamp(422, 'UNLOCKED', sp.twistlockState === 'UNLOCKED', '#ff3b2a');
+    g.fillStyle = '#d9d2bd';
+    g.font = `12px Georgia, serif`;
+    g.fillText(`SPREADER ${(sp.length / 0.3048).toFixed(0)} FT · CREW ${d.crewClearance === false ? 'NOT CLEAR' : 'CLEAR'}`, 18, 262);
+    if (sp.lastRefusal) {
+      g.fillStyle = '#ffb3a8';
+      g.fillText(REFUSAL_TEXT[sp.lastRefusal].toUpperCase(), 18, 290);
     }
   }
 }

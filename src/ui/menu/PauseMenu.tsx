@@ -22,7 +22,7 @@ export function PauseMenu({ onResume, onRestart, onSettings, onControls, onMainM
         <div className="menu-list" ref={list}>
           {confirm ? (
             <>
-              <p className="pause-confirm">Leave to the main menu? Unsaved sandbox state will be lost.</p>
+              <p className="pause-confirm">Leave to the main menu? Career pay is saved as you work; the ship's progress and sandbox state are not.</p>
               <button className="menu-item" onClick={() => setConfirm(false)} data-autofocus>
                 <span className="menu-item-label">Stay</span>
               </button>

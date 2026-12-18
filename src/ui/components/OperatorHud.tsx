@@ -57,7 +57,7 @@ export function OperatorHud(p: OperatorHudProps) {
       : []),
     { k: 'SHIFT', v: clock(p.shiftTime), wide: true },
     { k: 'HANDLED', v: String(p.containersHandled), wide: true },
-    { k: 'EARNINGS', v: p.earnings === null ? '—' : `$${p.earnings.toFixed(0)}`, tone: p.earnings === null ? 'dim' : undefined, wide: true },
+    { k: 'SHIFT PAY', v: p.earnings === null ? '—' : `${Math.round(p.earnings).toLocaleString('en-GB')} cr`, tone: p.earnings === null ? 'dim' : p.earnings < 0 ? 'bad' : 'ok', wide: true },
     { k: 'CREW', v: p.crewClearance === null ? '—' : p.crewClearance ? 'CLEAR' : 'HOLD', tone: p.crewClearance === false ? 'bad' : p.crewClearance ? 'ok' : 'dim', wide: true },
     { k: 'SHIP', v: p.shipProgress === null ? '—' : `${Math.round(p.shipProgress * 100)}%`, tone: p.shipProgress === null ? 'dim' : undefined, wide: true },
   ];

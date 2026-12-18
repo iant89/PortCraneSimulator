@@ -29,6 +29,8 @@ export class CareerSession {
     readonly ops: ShipOperations,
     readonly setup: ShiftSetup,
     readonly saves: SaveSystem | null,
+    /** Time of day now (h), so a resumed career picks up at the hour it was left. */
+    private readonly timeOfDay: (() => number) | null = null,
   ) {
     const generation = career.craneConfig(setup.craneId).generation;
     this.ledger = new ShiftLedger(generation, () => ops.time).bind(ops);
@@ -57,6 +59,7 @@ export class CareerSession {
   shiftRecord(): ShiftRecord {
     return {
       ...this.setup,
+      startHour: this.timeOfDay ? this.timeOfDay() : this.setup.startHour,
       moves: this.ledger.totals.moves,
       net: this.ledger.totals.net,
       vessel: this.ops.plan.identity.name,

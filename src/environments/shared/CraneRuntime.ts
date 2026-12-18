@@ -472,7 +472,13 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
 
   // --- Controls exposed to the UI -------------------------------------------
 
+  /** Camera modes this crane has (CCTV only when the cab upgrade fitted one). */
+  get cameraModes(): CameraMode[] {
+    return this.scene.hasCctv ? ['cab', 'orbit', 'side', 'cctv'] : ['cab', 'orbit', 'side'];
+  }
+
   setCameraMode(mode: CameraMode): void {
+    if (!this.cameraModes.includes(mode)) mode = 'cab';
     this.cameraMode = mode;
     if (this.orbit) this.orbit.enabled = mode === 'orbit';
   }

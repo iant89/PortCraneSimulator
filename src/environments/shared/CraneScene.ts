@@ -6,6 +6,7 @@ import type { CraneInput } from '../../gameplay/input/CraneInput';
 import { CAB_EYE, OperatorCab, type CabControlsState } from './OperatorCab';
 import type { InstrumentData } from './CabDisplays';
 import { EnvironmentView } from './EnvironmentView';
+import { addCraneDetails } from './craneDetails';
 import type { EnvironmentSystem } from '../../gameplay/environment/EnvironmentSystem';
 
 /**
@@ -106,6 +107,8 @@ export abstract class CraneScene {
   protected readonly wetSurfaces: THREE.MeshStandardMaterial[] = [];
   /** Fog distance in clear air for this scene. */
   protected clearFogFar = 650;
+  /** Extra unlit-by-the-model dock masts (scenery further along the quay): x, z. */
+  protected readonly scenicMasts: Array<[number, number]> = [];
   private workLightsOn = false;
   private suspensionHeight: number;
   /** Cab-camera look offsets controlled by the inspection drag (radians). */
@@ -252,9 +255,11 @@ export abstract class CraneScene {
         const leg = box(1.6, PORTAL_Y, 1.6, steel);
         leg.position.set(x, PORTAL_Y / 2, z);
         this.crane.add(leg);
-        const bogie = box(2.2, 1.4, 6, dark);
-        bogie.position.set(x, 0.7, z);
-        this.crane.add(bogie);
+        for (const side of [-0.38, 0.38]) {
+          const bogie = box(0.14, 1.1, 6.6, dark);
+          bogie.position.set(x + side, 0.75, z);
+          this.crane.add(bogie);
+        }
       }
       const portal = box(1.8, 2.4, LEG_Z * 2 + 1.6, steel);
       portal.position.set(x, PORTAL_Y, 0);
@@ -320,6 +325,7 @@ export abstract class CraneScene {
       this.crane.add(strut(apex, new THREE.Vector3(30, girderY + 1, z), 0.22, red));
       this.crane.add(strut(apex, new THREE.Vector3(BOOM_BACK_X + 1, girderY + 1, z), 0.3, steel));
     }
+    addCraneDetails(this.crane, { landX: LANDSIDE_LEG_X, waterX: WATERSIDE_LEG_X, legZ: LEG_Z, portalY: PORTAL_Y, girderY, girderZ: GIRDER_Z, boomBackX: BOOM_BACK_X, boomTipX: BOOM_TIP_X, apex }, steel, dark);
     // Machinery house at the back of the boom.
     const house = box(10, 4.5, 8, mat(lattice ? 0x8a8576 : 0xe4e2da, 0.7, 0.1));
     house.position.set(BOOM_BACK_X + 5, girderY + 3.3, 0);
@@ -373,7 +379,7 @@ export abstract class CraneScene {
   /** Attach the simulation's environment: sky, weather, floodlights (called once by the runtime). */
   attachEnvironment(env: EnvironmentSystem): void {
     this.environment = env;
-    this.envView = new EnvironmentView({ scene: this.scene, sun: this.sun, hemi: this.hemi, crane: this.crane, environment: env, groundY: 0, clearFogFar: this.clearFogFar });
+    this.envView = new EnvironmentView({ scene: this.scene, sun: this.sun, hemi: this.hemi, crane: this.crane, environment: env, groundY: 0, clearFogFar: this.clearFogFar, boomLampMount: { underside: this.suspensionHeight + 0.5, z: GIRDER_Z }, scenicMasts: this.scenicMasts });
     for (const m of this.wetSurfaces) this.envView.addWetSurface(m);
   }
 

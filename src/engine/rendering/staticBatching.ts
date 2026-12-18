@@ -31,7 +31,8 @@ export const mergeStaticChildren = (root: THREE.Object3D): BatchResult => {
   let before = 0;
   for (const child of root.children) {
     if (!(child instanceof THREE.Mesh) || child instanceof THREE.InstancedMesh) continue;
-    if (Array.isArray(child.material) || child.name || child.userData.dynamic || !child.visible) continue;
+    // Meshes with children (a funnel carrying its band) keep their hierarchy.
+    if (Array.isArray(child.material) || child.name || child.userData.dynamic || !child.visible || child.children.length) continue;
     before++;
     const m = child.material as THREE.Material;
     if (!ids.has(m)) ids.set(m, ids.size);

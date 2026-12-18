@@ -1,4 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { liveControls } from '../../gameplay/input/controlSettings';
+import { liveAccessibility } from '../../engine/accessibility/accessibility';
+import { useLive } from '../hooks/useLive';
+import { liveGraphics } from '../../engine/rendering/graphicsQuality';
 import type { CraneRuntime, TelemetrySnapshot } from '../../environments/shared/CraneRuntime';
 import type { CameraMode } from '../../environments/shared/CraneScene';
 import { VirtualJoystick } from './VirtualJoystick';
@@ -11,6 +15,59 @@ export interface OperatorControlsProps {
   camera: CameraMode;
   /** Extra key hints for environment-specific shortcuts. */
   extraHint?: string;
+  /** HUD alarms (OVERLOAD, HIGH WIND…) to announce to screen readers. */
+  alarms?: string[];
+}
+
+/**
+ * Screen-reader announcer: radio messages and new alarms, read politely
+ * (warnings assertively). Kept off screen; sighted players see the radio log.
+ */
+function Announcer({ radio, alarms }: { radio: TelemetrySnapshot['operator']['radio']; alarms: string[] }) {
+  const lastId = useRef(radio.length ? radio[radio.length - 1].id : 0);
+  const lastAlarms = useRef<string[]>(alarms);
+  const [polite, setPolite] = useState('');
+  const [urgent, setUrgent] = useState('');
+  useEffect(() => {
+    const fresh = radio.filter((m) => m.id > lastId.current);
+    if (!fresh.length) return;
+    lastId.current = fresh[fresh.length - 1].id;
+    const warn = fresh.filter((m) => m.level === 'warn');
+    if (warn.length) setUrgent(warn.map((m) => `${m.from}: ${m.text}`).join(' '));
+    const info = fresh.filter((m) => m.level !== 'warn');
+    if (info.length) setPolite(info.map((m) => `${m.from}: ${m.text}`).join(' '));
+  }, [radio]);
+  useEffect(() => {
+    const added = alarms.filter((x) => !lastAlarms.current.includes(x));
+    lastAlarms.current = alarms;
+    if (added.length) setUrgent(`Alarm: ${added.join(', ')}`);
+  }, [alarms]);
+  return (
+    <div className="sr-only">
+      <div aria-live="polite" role="log">
+        {polite}
+      </div>
+      <div aria-live="assertive" role="alert">
+        {urgent}
+      </div>
+    </div>
+  );
+}
+
+/** Sound captions (accessibility): the last few sounds as text, fading after a few seconds. */
+function Captions({ captions }: { captions: TelemetrySnapshot['operator']['captions'] }) {
+  const now = performance.now();
+  const recent = captions.filter((c) => now - c.at < 3500);
+  if (!recent.length) return null;
+  return (
+    <div className="captions" aria-hidden="true">
+      {recent.map((c) => (
+        <div key={c.id} className={`caption ${c.kind}`}>
+          [{c.text}]
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -18,8 +75,12 @@ export interface OperatorControlsProps {
  * both on-screen joysticks, the spreader buttons, the emergency stop and the
  * key hints (spec §5, §24.3).
  */
-export function OperatorControls({ runtime, telemetry, camera, extraHint }: OperatorControlsProps) {
+export function OperatorControls({ runtime, telemetry, camera, extraHint, alarms = [] }: OperatorControlsProps) {
   const [showRadio, setShowRadio] = useState(() => window.innerWidth > 900);
+  const controls = useLive(liveControls);
+  const a11y = useLive(liveAccessibility);
+  const stick = Math.round(150 * controls.stickSize);
+  const graphics = useLive(liveGraphics);
   // Live bindings from the menu's Controls settings (updated in place).
   const keyBindings = DEFAULT_KEY_BINDINGS;
   const op = telemetry?.operator;
@@ -71,7 +132,7 @@ export function OperatorControls({ runtime, telemetry, camera, extraHint }: Oper
       )}
 
       {op && showRadio && (
-        <div className="radio-log" aria-live="polite">
+        <div className="radio-log" aria-label="Radio log">
           <div className="radio-head">RADIO · CH 16</div>
           {op.radio.slice(-5).map((m) => (
             <div key={m.id} className={`radio-line ${m.level}`}>
@@ -86,8 +147,17 @@ export function OperatorControls({ runtime, telemetry, camera, extraHint }: Oper
         </div>
       )}
 
-      <div className="controls-dock">
-        <VirtualJoystick label="Hoist" axes="vertical" onChange={hoistJoystick} hints={{ up: 'RAISE', down: 'LOWER' }} />
+      {graphics.showFps && telemetry && (
+        <div className="fps-meter" aria-hidden="true">
+          <b>{Math.round(telemetry.stats.renderFps)}</b> fps · {telemetry.stats.cpuMs.toFixed(1)} ms cpu · {telemetry.stats.drawCalls} draws · {telemetry.stats.backend}
+          {telemetry.stats.dynamicScale < 0.999 ? ` · res ${Math.round(telemetry.stats.dynamicScale * 100)}%` : ''}
+        </div>
+      )}
+      {op && a11y.announceRadio && <Announcer radio={op.radio} alarms={alarms} />}
+      {op && a11y.captions && <Captions captions={op.captions} />}
+
+      <div className={`controls-dock${controls.swapSticks ? ' swapped' : ''}`}>
+        <VirtualJoystick label="Hoist" axes="vertical" size={stick} onChange={hoistJoystick} hints={controls.touchHints ? { up: 'RAISE', down: 'LOWER' } : undefined} />
         <div className="center-controls">
           {telemetry && <SpreaderIndicator state={telemetry.state} />}
           <div className="spreader-buttons">
@@ -114,7 +184,7 @@ export function OperatorControls({ runtime, telemetry, camera, extraHint }: Oper
             {eStop ? 'E-STOP\nRESET' : 'E-STOP'}
           </button>
         </div>
-        <VirtualJoystick label="Trolley / gantry" axes="both" onChange={trolleyJoystick} hints={{ up: 'SHIP', down: 'DOCK', left: 'L', right: 'R' }} />
+        <VirtualJoystick label="Trolley / gantry" axes="both" size={stick} onChange={trolleyJoystick} hints={controls.touchHints ? { up: 'SHIP', down: 'DOCK', left: 'L', right: 'R' } : undefined} />
       </div>
 
       <div className="keys-hint">

@@ -112,11 +112,12 @@ export function SpreaderIndicator({ state }: { state: CraneSimulationState }) {
   const dotY = a ? Math.max(-26, Math.min(26, -a.offsetX * k)) : 0;
   return (
     <div className="spreader-indicator">
-      <div className="lamps">
-        <i className={`lamp amber ${sp.landed ? 'on' : ''}`} title="Landed" />
-        <i className={`lamp blue ${a?.withinTolerance || state.container.attached ? 'on' : ''}`} title="Aligned" />
-        <i className={`lamp green ${sp.twistlockState === 'LOCKED' ? 'on' : ''}`} title="Locked" />
-        <i className={`lamp red ${sp.twistlockState === 'UNLOCKED' ? 'on' : ''}`} title="Unlocked" />
+      {/* Shape glyphs and labels appear with the colour-blind-safe setting; screen readers get the states. */}
+      <div className="lamps" role="group" aria-label="Spreader lamps">
+        <i className={`lamp amber ${sp.landed ? 'on' : ''}`} title="Landed" data-shape="▲" data-label="LANDED" role="img" aria-label={`Landed: ${sp.landed ? 'on' : 'off'}`} />
+        <i className={`lamp blue ${!!(a?.withinTolerance || state.container.attached) ? 'on' : ''}`} title="Aligned" data-shape="◆" data-label="ALIGNED" role="img" aria-label={`Aligned: ${!!(a?.withinTolerance || state.container.attached) ? 'on' : 'off'}`} />
+        <i className={`lamp green ${sp.twistlockState === 'LOCKED' ? 'on' : ''}`} title="Locked" data-shape="●" data-label="LOCKED" role="img" aria-label={`Locked: ${sp.twistlockState === 'LOCKED' ? 'on' : 'off'}`} />
+        <i className={`lamp red ${sp.twistlockState === 'UNLOCKED' ? 'on' : ''}`} title="Unlocked" data-shape="■" data-label="UNLOCKED" role="img" aria-label={`Unlocked: ${sp.twistlockState === 'UNLOCKED' ? 'on' : 'off'}`} />
       </div>
       <div className={`msg ${message.tone}`}>{message.text}</div>
       {near && a && !state.container.attached && (

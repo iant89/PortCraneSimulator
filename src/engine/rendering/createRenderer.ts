@@ -12,7 +12,8 @@ export interface RendererHandle {
 /**
  * Create the renderer (spec §32.5): WebGPU when available, WebGL 2 as the
  * compatibility backend. Both run the identical simulation; only rendering
- * quality may differ.
+ * quality may differ. Resolution, shadows, tone mapping and post effects
+ * are then managed live by FrameRenderer.
  */
 export const createRenderer = async (canvas: HTMLCanvasElement, preference: RendererPreference = 'auto'): Promise<RendererHandle> => {
   const hasWebGPU = typeof navigator !== 'undefined' && 'gpu' in navigator;
@@ -21,9 +22,6 @@ export const createRenderer = async (canvas: HTMLCanvasElement, preference: Rend
   const renderer = new WebGPURenderer({ canvas, antialias: gfx.antialias, forceWebGL });
   await renderer.init();
   const backend: RendererBackend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
-  // WebGL2 keeps the same identity but trims resolution slightly (spec §32.5).
-  const cap = backend === 'WebGPU' ? gfx.pixelRatioCap : Math.min(gfx.pixelRatioCap, 1.5);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap) * gfx.renderScale);
   renderer.shadowMap.enabled = gfx.shadows;
   return { renderer, backend };
 };

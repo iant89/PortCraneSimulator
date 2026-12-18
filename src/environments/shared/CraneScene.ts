@@ -5,6 +5,8 @@ import type { ContainerInstance } from '../../gameplay/cargo/ContainerTypes';
 import type { CraneInput } from '../../gameplay/input/CraneInput';
 import { CAB_EYE, OperatorCab, type CabControlsState } from './OperatorCab';
 import type { InstrumentData } from './CabDisplays';
+import { EnvironmentView } from './EnvironmentView';
+import type { EnvironmentSystem } from '../../gameplay/environment/EnvironmentSystem';
 
 /**
  * Shared crane scene: sky, sun, the quay crane with its trolley, operator
@@ -92,6 +94,15 @@ export abstract class CraneScene {
   private readonly ropeAttach: THREE.Vector3[] = [];
   private readonly windsock: THREE.Group;
   protected readonly sun: THREE.DirectionalLight;
+  protected readonly hemi: THREE.HemisphereLight;
+  /** Sky, weather and lighting view; created once the simulation's environment is attached. */
+  envView?: EnvironmentView;
+  protected environment?: EnvironmentSystem;
+  /** Materials that get wet in rain (registered with the environment view). */
+  protected readonly wetSurfaces: THREE.MeshStandardMaterial[] = [];
+  /** Fog distance in clear air for this scene. */
+  protected clearFogFar = 650;
+  private workLightsOn = false;
   private suspensionHeight: number;
   /** Cab-camera look offsets controlled by the inspection drag (radians). */
   cabYaw = 0.1;
@@ -104,6 +115,7 @@ export abstract class CraneScene {
     this.scene.fog = new THREE.Fog(0x9fb8cc, 180, 650);
 
     const hemi = new THREE.HemisphereLight(0xdfe9f3, 0x4a4a44, 1.4);
+    this.hemi = hemi;
     this.scene.add(hemi);
     this.sun = new THREE.DirectionalLight(0xfff2dd, 2.6);
     this.sun.position.set(-60, 120, 70);
@@ -146,7 +158,9 @@ export abstract class CraneScene {
 
   /** Open practice ground with landing pads (the sandbox's surroundings). */
   protected buildGround(): void {
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), mat(0x7a7b78, 0.95, 0));
+    const groundMat = mat(0x7a7b78, 0.95, 0);
+    this.wetSurfaces.push(groundMat);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -288,7 +302,7 @@ export abstract class CraneScene {
   private buildWorkLights(): void {
     // Floodlights under the trolley lighting the working area (spec §5.5 work lights).
     for (const x of [-2, 2]) {
-      const light = new THREE.SpotLight(0xfff6e0, 0, 70, 0.5, 0.5, 1.2);
+      const light = new THREE.SpotLight(0xfff6e0, 0, 120, 0.55, 0.5, 2);
       light.position.set(x, this.suspensionHeight - 0.4, 0);
       light.target.position.set(x * 1.5, 0, 0);
       this.trolley.add(light, light.target);
@@ -301,9 +315,28 @@ export abstract class CraneScene {
     }
   }
 
+  /** Attach the simulation's environment: sky, weather, floodlights (called once by the runtime). */
+  attachEnvironment(env: EnvironmentSystem): void {
+    this.environment = env;
+    this.envView = new EnvironmentView({ scene: this.scene, sun: this.sun, hemi: this.hemi, crane: this.crane, environment: env, groundY: 0, clearFogFar: this.clearFogFar });
+    for (const m of this.wetSurfaces) this.envView.addWetSurface(m);
+  }
+
+  /** Advance the sky, weather and lights for this frame (after update, before rendering). */
+  updateEnvironment(camera: THREE.Camera, windVelocity: { x: number; z: number }, dt: number): void {
+    if (!this.envView || !this.environment) return;
+    this.envView.update(this.environment, camera, windVelocity, dt);
+    const s = this.environment.state;
+    // Work lights: real candela, exposed like everything else (barely visible by day, dominant at night).
+    const cd = this.environment.config.fixtures.workLights.intensityCd / 2;
+    for (const l of this.workLights) l.intensity = this.workLightsOn ? this.envView.candela(cd) : 0;
+    this.cab.setEnvironment(this.envView.darkness, s.weather.rain, dt);
+  }
+
   setWorkLights(on: boolean): void {
+    this.workLightsOn = on;
     for (const l of this.workLights) {
-      l.intensity = on ? 900 : 0;
+      if (!this.envView) l.intensity = on ? 900 : 0;
       const lamp = l.userData.lamp as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
       lamp.material.emissive.setHex(on ? 0xfff2c8 : 0x000000);
       lamp.material.emissiveIntensity = on ? 2 : 0;

@@ -82,6 +82,19 @@ export class OperatorCab {
   private readonly interiorLight: THREE.PointLight;
   private readonly ceilingPanel: THREE.MeshStandardMaterial;
   private wiperPhase = 0;
+  private readonly rainCanvas: HTMLCanvasElement;
+  private readonly rainTexture: THREE.CanvasTexture;
+  private readonly rainMesh: THREE.Mesh;
+  private readonly glass: THREE.MeshStandardMaterial;
+  private readonly glassLen: number;
+  private readonly glassWidth: number;
+  /** Drops on the windscreen, in texture space (0..1). */
+  private drops: Array<{ u: number; v: number; r: number }> = [];
+  private dropSpawn = 0;
+  private dropRedraw = 0;
+  private dropsDirty = false;
+  private lastBlade = 1.25;
+  private seed = 17;
   wipersOn = false;
   lightsOn = true;
 
@@ -152,6 +165,25 @@ export class OperatorCab {
     front.rotation.set(0, -Math.PI / 2, 0);
     front.rotateX(-Math.atan2(frontTopX - frontBottomX, h));
     this.group.add(front);
+    // Raindrops on the outside of the windscreen (cleared by the wipers).
+    this.rainCanvas = document.createElement('canvas');
+    this.rainCanvas.width = 256;
+    this.rainCanvas.height = 256;
+    this.rainTexture = new THREE.CanvasTexture(this.rainCanvas);
+    this.rainTexture.colorSpace = THREE.SRGBColorSpace;
+    const drops = new THREE.Mesh(
+      new THREE.PlaneGeometry(d, frontGlassLen),
+      new THREE.MeshStandardMaterial({ map: this.rainTexture, transparent: true, depthWrite: false, roughness: 0.1, metalness: 0, side: THREE.DoubleSide }),
+    );
+    drops.quaternion.copy(front.quaternion);
+    drops.position.copy(front.position).add(new THREE.Vector3(0, 0, 1).applyQuaternion(front.quaternion).multiplyScalar(-0.012));
+    drops.renderOrder = 5;
+    drops.visible = false;
+    this.rainMesh = drops;
+    this.group.add(drops);
+    this.glass = glass;
+    this.glassLen = frontGlassLen;
+    this.glassWidth = d;
     const sideShape = new THREE.Shape();
     sideShape.moveTo(rearX, floorY);
     sideShape.lineTo(frontBottomX, floorY);
@@ -358,6 +390,75 @@ export class OperatorCab {
       const rest = w.userData.restAngle as number;
       w.rotation.x = rest - sweep * 2.5;
     });
+  }
+
+  /**
+   * Weather on the glass: raindrops gather on the windscreen in rain and the
+   * wipers sweep them off; the sky reflection fades at night.
+   */
+  setEnvironment(darkness: number, rain: number, dt: number): void {
+    this.glass.envMapIntensity = 0.6 * (1 - 0.92 * darkness);
+    // Night: dimmed console and ceiling lighting even with the main cab light off.
+    if (!this.lightsOn) {
+      this.interiorLight.intensity = 0.5 * darkness;
+      this.ceilingPanel.emissiveIntensity = 0.2 * darkness;
+    }
+    const rnd = () => ((this.seed = (this.seed * 16807) % 2147483647) / 2147483647);
+    if (rain > 0.02) {
+      this.dropSpawn += dt * rain * 70;
+      while (this.dropSpawn >= 1) {
+        this.dropSpawn--;
+        if (this.drops.length >= 260) this.drops.splice(Math.floor(rnd() * this.drops.length), 1);
+        this.drops.push({ u: rnd(), v: rnd(), r: 1.2 + rnd() * rnd() * 4.5 });
+        this.dropsDirty = true;
+      }
+    }
+    // Wiper blades clear the arc they sweep through since the last frame.
+    const blade = this.wipers[0]?.rotation.x ?? 1.25;
+    if (Math.abs(blade - this.lastBlade) > 1e-4 && this.drops.length) {
+      const lo = Math.min(blade, this.lastBlade);
+      const hi = Math.max(blade, this.lastBlade);
+      const pv = 1 - 0.6 / this.glassLen;
+      const reachV = 1.05 / this.glassLen;
+      const before = this.drops.length;
+      this.drops = this.drops.filter((d) => {
+        for (const z of [-0.7, 0.7]) {
+          const pu = 0.5 + z / this.glassWidth;
+          const du = ((d.u - pu) * this.glassWidth) / this.glassLen;
+          const dv = pv - d.v;
+          if (Math.hypot(du, dv) > reachV * 1.02 || dv < -0.02) continue;
+          const a = Math.atan2(du, dv);
+          if ((a >= lo - 0.08 && a <= hi + 0.08) || (-a >= lo - 0.08 && -a <= hi + 0.08)) return false;
+        }
+        return true;
+      });
+      if (this.drops.length !== before) this.dropsDirty = true;
+    }
+    this.lastBlade = blade;
+    // Slowly run off and evaporate when it stops raining.
+    if (rain <= 0.02 && this.drops.length && rnd() < dt * 2) {
+      this.drops.shift();
+      this.dropsDirty = true;
+    }
+    this.dropRedraw += dt;
+    if (this.dropsDirty && this.dropRedraw > 0.1) {
+      this.dropRedraw = 0;
+      this.dropsDirty = false;
+      const g = this.rainCanvas.getContext('2d')!;
+      g.clearRect(0, 0, 256, 256);
+      for (const d of this.drops) {
+        const x = d.u * 256;
+        const y = d.v * 256;
+        g.fillStyle = 'rgba(210,225,235,0.32)';
+        g.beginPath();
+        g.ellipse(x, y, d.r, d.r * 1.25, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.55)';
+        g.fillRect(x - d.r * 0.35, y - d.r * 0.5, Math.max(1, d.r * 0.35), Math.max(1, d.r * 0.35));
+      }
+      this.rainTexture.needsUpdate = true;
+    }
+    this.rainMesh.visible = this.drops.length > 0;
   }
 
   setLights(on: boolean): void {

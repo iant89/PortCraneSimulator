@@ -1,5 +1,6 @@
 import type { CraneSimulationState } from '../../gameplay/simulation/CraneSimulation';
 import { REFUSAL_TEXT } from '../../gameplay/spreader/SpreaderSystem';
+import { formatClock, WEATHER_LABEL, type EnvironmentState } from '../../gameplay/environment/EnvironmentSystem';
 
 export interface OperatorHudProps {
   state: CraneSimulationState;
@@ -12,7 +13,11 @@ export interface OperatorHudProps {
   /** null until a ship exists (Stage 3). */
   shipProgress: number | null;
   alerts: string[];
+  /** Time of day and weather (Stage 7). */
+  environment?: EnvironmentState;
 }
+
+const visibilityText = (m: number) => (m >= 10000 ? '10+ km' : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
 
 const clock = (seconds: number) => {
   const s = Math.max(0, Math.floor(seconds));
@@ -39,7 +44,18 @@ export function OperatorHud(p: OperatorHudProps) {
     { k: 'SPREADER', v: t, tone: t === 'LOCKED' ? 'ok' : t === 'UNLOCKED' ? 'bad' : 'warn' },
     { k: 'WIND', v: `${windArrow(s.wind.directionDeg)} ${s.wind.speed.toFixed(1)}`, tone: s.wind.speed > 15 ? 'bad' : s.wind.speed > 10 ? 'warn' : undefined },
     { k: 'A-SWAY', v: s.antiSway.active ? `L${s.antiSway.level}` : 'MAN', tone: s.antiSway.active ? 'ok' : 'warn' },
-    { k: 'TIME', v: clock(p.shiftTime), wide: true },
+    ...(p.environment
+      ? ([
+          { k: 'CLOCK', v: formatClock(p.environment.timeOfDay) },
+          {
+            k: WEATHER_LABEL[p.environment.weather.condition].toUpperCase(),
+            v: `VIS ${visibilityText(p.environment.weather.visibility)}`,
+            tone: p.environment.weather.visibility < 500 ? 'bad' : p.environment.weather.visibility < 2000 ? 'warn' : undefined,
+            wide: true,
+          },
+        ] as Cell[])
+      : []),
+    { k: 'SHIFT', v: clock(p.shiftTime), wide: true },
     { k: 'HANDLED', v: String(p.containersHandled), wide: true },
     { k: 'EARNINGS', v: p.earnings === null ? '—' : `$${p.earnings.toFixed(0)}`, tone: p.earnings === null ? 'dim' : undefined, wide: true },
     { k: 'CREW', v: p.crewClearance === null ? '—' : p.crewClearance ? 'CLEAR' : 'HOLD', tone: p.crewClearance === false ? 'bad' : p.crewClearance ? 'ok' : 'dim', wide: true },

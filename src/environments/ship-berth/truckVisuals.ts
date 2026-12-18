@@ -31,6 +31,35 @@ const materials = () =>
     mudflap: mat(0x111111, 0.9, 0),
   });
 
+let beamMat: THREE.MeshBasicMaterial | null = null;
+/** Light thrown on the road ahead by the headlights (additive, shared by every truck). */
+const headlightBeam = () => {
+  if (beamMat) return beamMat;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 128, 4, 32, 110, 120);
+  grad.addColorStop(0, 'rgba(255,250,230,1)');
+  grad.addColorStop(0.5, 'rgba(255,245,220,0.35)');
+  grad.addColorStop(1, 'rgba(255,240,210,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  beamMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  return beamMat;
+};
+
+let lightsOn = false;
+/** Headlights and tail lights for every truck (spec §14.1): on in the dark, rain and fog. */
+export const setTruckLights = (on: boolean, darkness: number): void => {
+  lightsOn = on;
+  const m = materials();
+  m.head.emissiveIntensity = on ? 1.5 + 2.5 * darkness : 0.4;
+  headlightBeam().opacity = on ? 0.45 * darkness : 0;
+};
+
 /** A wheel: a pivot that rolls about x, with tyre and hub. */
 const wheel = (r: number, w: number): THREE.Group => {
   const m = materials();
@@ -102,6 +131,10 @@ export class TruckFigure {
     fifth.position.set(0, 1.1, tc.fifthWheelAhead);
     const tail = box(1.6, 0.12, 0.1, this.brakeLights);
     tail.position.set(0, 0.85, -tc.rearOverhang + 0.02);
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 14).rotateX(-Math.PI / 2), headlightBeam());
+    beam.position.set(0, 0.06, front + 7.3);
+    beam.renderOrder = 2;
+    this.tractor.add(beam);
     this.tractor.add(rails, cab, roof, screen, sideL, sideR, grille, bumper, headL, headR, stack, tank, fifth, tail);
     // Steerable front wheels; twin drive wheels.
     for (const side of [-1, 1]) {
@@ -191,7 +224,7 @@ export class TruckFigure {
     for (const s of this.steered) s.rotation.y = t.steer;
     for (const w of this.tractorWheels) w.rotation.x = t.wheelAngle;
     for (const w of this.trailerWheels) w.rotation.x = t.trailerWheelAngle;
-    this.brakeLights.emissiveIntensity = t.braking ? 1.6 : 0.15;
+    this.brakeLights.emissiveIntensity = t.braking ? 1.6 : lightsOn ? 0.6 : 0.15;
   }
 
   dispose(): void {

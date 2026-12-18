@@ -10,6 +10,7 @@ import { LinearDrive, type LinearDriveState } from '../crane/LinearDrive';
 import { HoistDrive, type HoistState } from '../crane/HoistDrive';
 import { AntiSwaySystem, type AntiSwayOutputs } from '../antisway/AntiSwaySystem';
 import { WindSystem, type WindSettings, type WindState } from '../environment/WindSystem';
+import { EnvironmentSystem, type EnvironmentOptions } from '../environment/EnvironmentSystem';
 import { CommandFilter, NEUTRAL_INPUT, type CraneInput } from '../input/CraneInput';
 import type { ContainerInstance } from '../cargo/ContainerTypes';
 import { ContainerLifecycle, isHookable, type ContainerLifecycleState, type ContainerRecord } from '../cargo/ContainerLifecycle';
@@ -39,6 +40,8 @@ export interface CraneSimulationOptions {
   /** Overrides the crane's installed anti-sway level (anti-sway is independently upgradeable). */
   antiSwayLevel?: AntiSwayLevel;
   wind?: Partial<WindSettings>;
+  /** Shift clock, light and weather (default: clear midday, wind left to `wind`). */
+  environment?: Partial<EnvironmentOptions>;
   initialTrolleyPosition?: number;
   initialGantryPosition?: number;
   initialCableLength?: number;
@@ -201,6 +204,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
   readonly hoist: HoistDrive;
   readonly load: SuspendedLoad;
   readonly wind: WindSystem;
+  readonly environment: EnvironmentSystem;
   readonly antiSway: AntiSwaySystem;
   readonly spreader: SpreaderSystem;
   /** Container locked to the spreader and hoisted with it. */
@@ -235,6 +239,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     this.hoist = new HoistDrive(this.config.hoist, options.initialCableLength ?? 20);
     this.wind = new WindSystem();
     if (options.wind) this.wind.configure(options.wind);
+    this.environment = new EnvironmentSystem(options.environment, this.config.structure.suspensionHeight);
     this.antiSway = new AntiSwaySystem(options.antiSwayLevel ?? this.config.antiSwayLevel, this.dt);
 
     const placement = options.containerPlacement;
@@ -432,7 +437,9 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     const input = this.filter.apply(this.inputProvider(time), dt);
     const eStop = input.emergencyStop;
 
-    // 2. Environment.
+    // 2. Environment: shift clock, light and weather (which sets the wind field), then gusts.
+    this.environment.observeCrane(prev.gantry.position, prev.trolley.position);
+    this.environment.step(dt, this.wind);
     this.wind.step(dt);
 
     // 3. Anti-sway controller: turns operator commands into drive speed

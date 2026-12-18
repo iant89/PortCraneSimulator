@@ -395,7 +395,6 @@ describe('Stage 2+ scenarios (spec §28 H–L)', () => {
   it.todo('Test I: removing a lower container with cargo above is rejected (Stage 3)');
   it.todo('Test J: container placed on trailer, released, truck departs, manifest updates (Stage 5)');
   it.todo('Test K: complete ship turnaround respects dependencies and securing (Stage 6)');
-  it.todo('Test L: night shift lighting and visibility (Stage 7)');
 });
 
 describe('premium crane release', () => {

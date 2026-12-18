@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SandboxRuntime, type FrameRateMode, type TelemetrySnapshot } from './SandboxRuntime';
-import { ControlPanel, type SandboxSettings } from './ControlPanel';
+import { ControlPanel, type SandboxEnvironment, type SandboxSettings } from './ControlPanel';
+import { conditionsFromUrl } from '../shared/conditions';
 import { TelemetryPanel } from './TelemetryPanel';
 import { OperatorControls } from '../../ui/components/OperatorControls';
 import { getCranePreset, CRANE_PRESETS } from '../../gameplay/crane/cranePresets';
@@ -21,6 +22,7 @@ const containerFrom = (s: Pick<SandboxSettings, 'containerTypeId' | 'grossMass' 
 });
 
 const initialSettings = (): SandboxSettings => {
+  const url = conditionsFromUrl();
   const crane = getCranePreset(CRANE_PRESETS[0].id);
   return {
     craneId: crane.id,
@@ -31,6 +33,7 @@ const initialSettings = (): SandboxSettings => {
     centreOfPressureOffset: 0.4,
     targetCableLength: 28,
     wind: { ...DEFAULT_WIND, meanSpeed: 6, directionDeg: 20, turbulence: 0.2 },
+    environment: { hour: url.startHour ?? 11, weather: url.weather ?? 'CLEAR', clockRunning: url.startHour !== undefined, weatherWind: false },
     frameRate: 'native',
     joystickSensitivity: 1,
   };
@@ -65,6 +68,7 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
     const s = initialSettings();
     const rt = new SandboxRuntime(s.crane, containerFrom(s));
     rt.setWind(s.wind);
+    rt.setEnvironment({ startHour: s.environment.hour, weather: s.environment.weather, clockRunning: s.environment.clockRunning, driveWind: s.environment.weatherWind });
     rt.mount(canvas.current!, rendererPreference()).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     const unsub = rt.subscribe(setTelemetry);
     setRuntime(rt);
@@ -112,6 +116,19 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
   const onWind = (patch: Partial<WindSettings>) => {
     runtime?.setWind(patch);
     update({ wind: { ...settings.wind, ...patch } });
+  };
+
+  const onEnvironment = (patch: Partial<SandboxEnvironment>) => {
+    const next = { ...settings.environment, ...patch };
+    runtime?.setEnvironment({
+      ...(patch.hour !== undefined ? { startHour: patch.hour } : {}),
+      ...(patch.weather !== undefined ? { weather: patch.weather } : {}),
+      clockRunning: next.clockRunning,
+      driveWind: next.weatherWind,
+    });
+    // Back to the sliders' wind when the weather lets go of it.
+    if (patch.weatherWind === false) runtime?.setWind(settings.wind);
+    update({ environment: next });
   };
 
   const onFrameRate = (mode: FrameRateMode) => {
@@ -188,6 +205,7 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
           crewClearance={telemetry.state.container.record.state === 'SECURED' ? false : null}
           shipProgress={null}
           alerts={alerts}
+          environment={telemetry.environment}
         />
       )}
 
@@ -207,6 +225,8 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
             onCableLength={(v) => update({ targetCableLength: v })}
             onHang={() => runtime?.hangAt(settings.targetCableLength)}
             onWind={onWind}
+            onEnvironment={onEnvironment}
+            timeOfDay={telemetry?.environment.timeOfDay ?? settings.environment.hour}
             onFrameRate={onFrameRate}
             onStall={(ms) => runtime?.injectStall(ms)}
             onResetToPad={(lashed) => runtime?.resetToPad(lashed)}

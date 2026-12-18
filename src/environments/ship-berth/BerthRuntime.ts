@@ -9,6 +9,7 @@ import { BerthScene } from './BerthScene';
 import type { TurnaroundReport } from '../../gameplay/cargo/TurnaroundReport';
 import type { BerthScenario } from './scenarios';
 import type { CrewMember, CrewSignal } from '../../gameplay/crew/GroundCrewSystem';
+import { DEFAULT_CONDITIONS, type ShiftConditions } from '../shared/conditions';
 
 /** Port-call state for the berth UI (read alongside the telemetry snapshot). */
 export interface CrewRow {
@@ -53,7 +54,7 @@ export interface BerthSnapshot {
 export class BerthRuntime extends CraneRuntime<BerthScene> {
   readonly ops: ShipOperations;
 
-  constructor(craneConfig: CraneConfig, readonly scenario: BerthScenario) {
+  constructor(craneConfig: CraneConfig, readonly scenario: BerthScenario, conditions: ShiftConditions = DEFAULT_CONDITIONS) {
     const vessel = getVesselClass(scenario.vesselClassId);
     const plan = generatePortCall(vessel, new VesselGeometry(vessel, BERTH_PLACEMENT), {
       ...scenario.options,
@@ -67,7 +68,15 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     crane.gantry.travelMax = g1;
     const start = ops.currentJob();
     const startZ = start.containerId ? (ops.world.get(start.containerId)?.position.z ?? 0) : 0;
-    const sim = new CraneSimulation({ crane, world: ops.world, initialTrolleyPosition: 4, initialGantryPosition: startZ, initialCableLength: 26 });
+    const sim = new CraneSimulation({ crane, world: ops.world, initialTrolleyPosition: 4, initialGantryPosition: startZ, initialCableLength: 26,
+      environment: {
+        startHour: conditions.startHour,
+        weather: conditions.weather,
+        initialWeather: 'CLEAR',
+        driveWind: true,
+        seed: (scenario.options.seed ?? 1) * 31 + 7,
+      },
+    });
     super(sim, new BerthScene(crane, ops));
     this.ops = ops;
     ops.craneZ = startZ;

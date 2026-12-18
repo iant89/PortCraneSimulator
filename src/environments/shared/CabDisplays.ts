@@ -15,6 +15,8 @@ export interface InstrumentData {
   /** Ground crew clearance; null until the crew system exists (Stage 4). */
   crewClearance: boolean | null;
   containersHandled: number;
+  /** Time of day and weather from the environment, e.g. "19:42 RAIN". */
+  conditions?: string;
 }
 
 const W = 512;
@@ -91,7 +93,7 @@ export class CabDisplays {
   private drawMain(d: InstrumentData) {
     const g = this.mainCanvas.getContext('2d')!;
     const s = d.sim;
-    this.frame(g, 'CMS  CRANE MANAGEMENT', clock(d.shiftTime));
+    this.frame(g, 'CMS  CRANE MANAGEMENT', d.conditions ?? clock(d.shiftTime));
     const col = [14, 186, 352];
     const e = s.emergencyStop;
     this.field(g, col[0], 56, 'HOIST HEIGHT', `${s.loadClearance.toFixed(1)} m`);

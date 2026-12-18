@@ -14,7 +14,15 @@ npm run typecheck
 npm run build
 ```
 
-Add `?renderer=webgl` to the URL to force the WebGL 2 backend (default picks WebGPU when available). `?start=berth` (optionally with `&call=short|feeder|regional`) or `?start=sandbox` skips the main menu; `?debug` exposes the runtime as `window.__pcs`.
+Add `?renderer=webgl` to the URL to force the WebGL 2 backend (default picks WebGPU when available). `?start=berth` (optionally with `&call=short|feeder|regional`) or `?start=sandbox` skips the main menu; `?debug` exposes the runtime as `window.__pcs`. `&time=dawn|morning|afternoon|dusk|night|<hour>` and `&weather=dynamic|clear|overcast|rain|fog|storm` set the shift's start time and weather.
+
+## Environment (Stage 7)
+
+- `EnvironmentSystem` (src/gameplay/environment) steps inside the fixed physics step from a seeded generator: a shift clock (12 game seconds per second by default, no countdown), solar position for the port's latitude (sea to the east), natural light in lux, dynamic weather (clear, overcast, rain, fog, storm) that blends over game minutes and sets the wind field, wetness, harbour chop and lightning.
+- `LightingModel` holds every floodlight (dock and yard masts, boom lights riding the crane, trolley work lights, ship deck lights) and computes illuminance on the ground with the inverse-square cosine law. A photocell switches terminal, crane and ship lights at dusk and in thick fog; truck headlights follow the light and weather.
+- The renderer (`EnvironmentView`) only reads that state: vertex-coloured sky with sunset glow, stars, clouds, sun and moon, fog from visibility, eye adaptation for night, floodlight heads, light pools and beams, real spotlights within a fixed per-preset budget (no shader recompiles), rain streaks, wet quay, animated water, raindrops on the windscreen cleared by the wipers, lit ship cabins and navigation lights.
+- Audio: wind and gust whistle, rain (drumming in the cab), port hum, distant clanks and ship horns, thunder delayed by distance.
+- Tuning lives in src/gameplay/data/environment.json. Test L (src/tests/environment.test.ts) works cargo through sunset and checks floodlights, shadows and visibility.
 
 ## Ship berth (Stage 3)
 

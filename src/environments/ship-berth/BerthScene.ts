@@ -12,6 +12,9 @@ import { buildContainerGroup, containerParts, lineColor } from './containerVisua
 import { CrewFigure, LashingGear } from './crewVisuals';
 import { TruckFigure } from './truckVisuals';
 import type { WorldContainer } from '../../gameplay/simulation/CargoWorld';
+import type { EnvironmentSystem } from '../../gameplay/environment/EnvironmentSystem';
+import type { Fixture } from '../../gameplay/environment/LightingModel';
+import { setTruckLights } from './truckVisuals';
 
 const WATER_Y = -3.2;
 const HULL_TOP = DECK_BASE_Y;
@@ -32,14 +35,17 @@ export class BerthScene extends CraneScene {
   private readonly beacon: THREE.Group;
   private readonly ghost: THREE.Mesh;
   private time = 0;
+  private waterMat!: THREE.MeshStandardMaterial;
+  private windowMat!: THREE.MeshStandardMaterial;
+  private readonly shipLamps = new THREE.MeshStandardMaterial({ color: 0x777777, emissive: 0xffe6b8, emissiveIntensity: 0 });
+  private readonly navLights: THREE.MeshStandardMaterial[] = [];
 
   constructor(
     config: CraneConfig,
     private readonly ops: ShipOperations,
   ) {
     super(config, [...ops.world.containers.values()][0].instance);
-    this.scene.background = new THREE.Color(0xa7bfd2);
-    this.scene.fog = new THREE.Fog(0xa7bfd2, 220, 900);
+    this.clearFogFar = 900;
     const sc = this.sun.shadow.camera;
     sc.left = -120;
     sc.right = 120;
@@ -74,6 +80,7 @@ export class BerthScene extends CraneScene {
 
   private buildQuay(): void {
     const concrete = mat(0x8a8b86, 0.95, 0);
+    this.wetSurfaces.push(concrete);
     const quay = box(QUAY_EDGE_X + 400, 8, 900, concrete);
     quay.position.set((QUAY_EDGE_X - 400) / 2, QUAY_TOP_Y - 4, 0);
     this.scene.add(quay);
@@ -81,7 +88,8 @@ export class BerthScene extends CraneScene {
     cope.position.set(QUAY_EDGE_X - 0.4, QUAY_TOP_Y + 0.25, 0);
     this.scene.add(cope);
 
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshStandardMaterial({ color: 0x2b4f63, roughness: 0.18, metalness: 0.25 }));
+    this.waterMat = new THREE.MeshStandardMaterial({ color: 0x2b4f63, roughness: 0.18, metalness: 0.25 });
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), this.waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.set(QUAY_EDGE_X + 1500, WATER_Y, 0);
     water.receiveShadow = true;
@@ -100,7 +108,9 @@ export class BerthScene extends CraneScene {
     const q = this.ops.truckConfig.quay;
     for (let i = 0; i <= q.laneCount; i++) paint(q.laneMinX + ((q.laneMaxX - q.laneMinX) * i) / q.laneCount, 0, 0.15, 900, 0xf2f2ea);
     const road = this.ops.truckConfig.route.roadX;
-    const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(9, 900), new THREE.MeshStandardMaterial({ color: 0x4a4b4d, roughness: 0.9 }));
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x4a4b4d, roughness: 0.9 });
+    this.wetSurfaces.push(asphaltMat);
+    const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(9, 900), asphaltMat);
     asphalt.rotation.x = -Math.PI / 2;
     asphalt.position.set(road, QUAY_TOP_Y + 0.005, 0);
     asphalt.receiveShadow = true;
@@ -199,6 +209,7 @@ export class BerthScene extends CraneScene {
     const bow = hull.filter(([, z]) => z <= g.cargoMinZ - 3.9);
     this.scene.add(this.extrudePlan(bow, HULL_TOP - 0.01, 7, mat(0x1c2c40, 0.55, 0.25)));
     const deckGrey = mat(0x6f7a73, 0.8, 0.2);
+    this.wetSurfaces.push(deckGrey);
     const coaming = mat(0x55615a, 0.75, 0.3);
     const holdPaint = mat(0x4a5550, 0.9, 0.1);
 
@@ -258,7 +269,24 @@ export class BerthScene extends CraneScene {
       for (let r = 0; r < 7; r++) for (let k = 0; k < 10; k++) x.fillRect(8 + k * 25, 12 + r * 35, 14, 14);
       const tx = new THREE.CanvasTexture(c);
       tx.colorSpace = THREE.SRGBColorSpace;
-      return new THREE.MeshStandardMaterial({ map: tx, roughness: 0.6 });
+      // Lit cabins at night: most windows glow, a few stay dark.
+      const e = document.createElement('canvas');
+      e.width = 256;
+      e.height = 256;
+      const ex = e.getContext('2d')!;
+      ex.fillStyle = '#000';
+      ex.fillRect(0, 0, 256, 256);
+      for (let r = 0; r < 7; r++) {
+        for (let k = 0; k < 10; k++) {
+          if ((r * 7 + k * 3) % 5 === 0) continue;
+          ex.fillStyle = (r + k) % 3 ? '#ffd890' : '#fff0c8';
+          ex.fillRect(8 + k * 25, 12 + r * 35, 14, 14);
+        }
+      }
+      const em = new THREE.CanvasTexture(e);
+      em.colorSpace = THREE.SRGBColorSpace;
+      this.windowMat = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.6, emissive: 0xffffff, emissiveMap: em, emissiveIntensity: 0 });
+      return this.windowMat;
     })();
     const accommodation = box(sx - px - 4, 18, 13, windows);
     accommodation.position.set((px + sx) / 2, HULL_TOP + 9, z1 + 8.5);
@@ -282,6 +310,28 @@ export class BerthScene extends CraneScene {
     const mast = box(0.4, 12, 0.4, white);
     mast.position.set(g.centreX, 13, g.cargoMinZ - 10);
     this.scene.add(mast);
+    // Deck floodlights on the accommodation front and the foremast.
+    for (const [x, y, z] of [
+      [px + 3, HULL_TOP + 18.2, z1 + 1.6],
+      [sx - 3, HULL_TOP + 18.2, z1 + 1.6],
+      [g.centreX, 17.5, g.cargoMinZ - 9.6],
+    ]) {
+      const lamp = box(1.2, 0.5, 0.6, this.shipLamps);
+      lamp.castShadow = false;
+      lamp.position.set(x, y, z);
+      this.scene.add(lamp);
+    }
+    // Navigation lights: masthead white, port red, starboard green.
+    const nav = (color: number, x: number, y: number, z: number) => {
+      const m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0 });
+      this.navLights.push(m);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 8), m);
+      bulb.position.set(x, y, z);
+      this.scene.add(bulb);
+    };
+    nav(0xffffff, g.centreX, 19.3, g.cargoMinZ - 10);
+    nav(0xff2a1a, px - 1, HULL_TOP + 20, z1 + 4);
+    nav(0x22ff66, sx + 1, HULL_TOP + 20, z1 + 4);
   }
 
   private buildNameBoard(): void {
@@ -426,6 +476,36 @@ export class BerthScene extends CraneScene {
     g.add(cone);
     g.visible = false;
     return g;
+  }
+
+  override attachEnvironment(env: EnvironmentSystem): void {
+    super.attachEnvironment(env);
+    const view = this.envView!;
+    view.setWater(this.waterMat);
+    const g = this.ops.geometry;
+    const px = g.placement.portSideX;
+    const sx = px + g.beam;
+    const cd = env.config.fixtures.shipDeck.intensityCd;
+    const fixtures: Fixture[] = [
+      { id: 'ship-bridge-p', group: 'SHIP', position: { x: px + 3, y: HULL_TOP + env.config.fixtures.shipDeck.height, z: g.cargoMaxZ + 1.6 }, intensityCd: cd },
+      { id: 'ship-bridge-s', group: 'SHIP', position: { x: sx - 3, y: HULL_TOP + env.config.fixtures.shipDeck.height, z: g.cargoMaxZ + 1.6 }, intensityCd: cd },
+      { id: 'ship-foremast', group: 'SHIP', position: { x: g.centreX, y: 17.5, z: g.cargoMinZ - 9.6 }, intensityCd: cd * 0.7 },
+    ];
+    env.lighting.add(...fixtures);
+    view.addShipFixtures(fixtures);
+  }
+
+  override updateEnvironment(camera: THREE.Camera, windVelocity: { x: number; z: number }, dt: number): void {
+    super.updateEnvironment(camera, windVelocity, dt);
+    const env = this.environment;
+    const view = this.envView;
+    if (!env || !view) return;
+    const s = env.state;
+    const d = view.darkness;
+    this.windowMat.emissiveIntensity = d * 1.1;
+    this.shipLamps.emissiveIntensity = s.light.floodlights.SHIP ? 1.5 + 2 * d : 0;
+    for (const m of this.navLights) m.emissiveIntensity = 0.4 + 2.5 * d;
+    setTruckLights(s.light.headlights, d);
   }
 
   // ---------------------------------------------------------------------------

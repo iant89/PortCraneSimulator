@@ -12,6 +12,7 @@ import { ManifestPanel } from '../../ui/components/ManifestPanel';
 import { CrewPanel, SignalBadge } from '../../ui/components/CrewPanel';
 import { MenuBackground } from '../../ui/menu/MenuBackground';
 import { TurnaroundPanel } from '../../ui/components/TurnaroundPanel';
+import { conditionsFromUrl, DEFAULT_CONDITIONS, START_TIMES, WEATHER_MODES, type ShiftConditions } from '../shared/conditions';
 
 const rendererPreference = (): RendererPreference => {
   const p = new URLSearchParams(window.location.search).get('renderer');
@@ -29,9 +30,21 @@ export interface BerthAppProps {
 export function BerthApp(props: BerthAppProps) {
   const params = new URLSearchParams(window.location.search);
   const quick = BERTH_SCENARIOS.find((s) => s.id === params.get('call'));
-  const [setup, setSetup] = useState<{ scenario: BerthScenario; craneId: string } | null>(quick ? { scenario: quick, craneId: CRANE_PRESETS[2].id } : null);
-  if (!setup) return <BerthSetup onStart={(scenario, craneId) => setSetup({ scenario, craneId })} onBack={props.onExit} />;
-  return <BerthShift key={`${setup.scenario.id}-${setup.scenario.options.seed}`} {...props} scenario={setup.scenario} craneId={setup.craneId} onNextVessel={() => setSetup({ scenario: nextVessel(setup.scenario), craneId: setup.craneId })} />;
+  const [setup, setSetup] = useState<{ scenario: BerthScenario; craneId: string; conditions: ShiftConditions } | null>(
+    quick ? { scenario: quick, craneId: CRANE_PRESETS[2].id, conditions: { ...DEFAULT_CONDITIONS, ...conditionsFromUrl() } } : null,
+  );
+  if (!setup) return <BerthSetup onStart={(scenario, craneId, conditions) => setSetup({ scenario, craneId, conditions })} onBack={props.onExit} />;
+  return (
+    <BerthShift
+      key={`${setup.scenario.id}-${setup.scenario.options.seed}`}
+      {...props}
+      scenario={setup.scenario}
+      craneId={setup.craneId}
+      conditions={setup.conditions}
+      // The next ship comes alongside at whatever time the last one finished.
+      onNextVessel={(hour) => setSetup({ scenario: nextVessel(setup.scenario), craneId: setup.craneId, conditions: { ...setup.conditions, startHour: hour } })}
+    />
+  );
 }
 
 /** The next ship for the same berth service: same kind of call, a different vessel and cargo (spec §26 step 38). */
@@ -40,9 +53,10 @@ const nextVessel = (s: BerthScenario): BerthScenario => {
   return { ...s, id: `${s.id}-next`, options: { ...s.options, seed: seed % 100000 } };
 };
 
-function BerthSetup({ onStart, onBack }: { onStart: (s: BerthScenario, craneId: string) => void; onBack?: () => void }) {
+function BerthSetup({ onStart, onBack }: { onStart: (s: BerthScenario, craneId: string, conditions: ShiftConditions) => void; onBack?: () => void }) {
   const [scenario, setScenario] = useState(BERTH_SCENARIOS[0]);
   const [craneId, setCraneId] = useState(CRANE_PRESETS[2].id);
+  const [conditions, setConditions] = useState<ShiftConditions>(() => ({ ...DEFAULT_CONDITIONS, ...conditionsFromUrl() }));
   return (
     <div className="menu-root">
       <MenuBackground />
@@ -68,13 +82,29 @@ function BerthSetup({ onStart, onBack }: { onStart: (s: BerthScenario, craneId: 
             </button>
           ))}
         </div>
+        <h2>Shift start</h2>
+        <div className="setup-chips" role="radiogroup" aria-label="Shift start">
+          {START_TIMES.map((t) => (
+            <button key={t.id} role="radio" aria-checked={t.hour === conditions.startHour} className={`chip ${t.hour === conditions.startHour ? 'on' : ''}`} onClick={() => setConditions({ ...conditions, startHour: t.hour })}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <h2>Weather</h2>
+        <div className="setup-chips" role="radiogroup" aria-label="Weather">
+          {WEATHER_MODES.map((w) => (
+            <button key={w.id} role="radio" aria-checked={w.id === conditions.weather} className={`chip ${w.id === conditions.weather ? 'on' : ''}`} onClick={() => setConditions({ ...conditions, weather: w.id })}>
+              {w.label}
+            </button>
+          ))}
+        </div>
         <div className="setup-actions">
           {onBack && (
             <button className="menu-item" onClick={onBack}>
               <span className="menu-item-label">Back</span>
             </button>
           )}
-          <button className="menu-item primary" onClick={() => onStart(scenario, craneId)} data-autofocus="">
+          <button className="menu-item primary" onClick={() => onStart(scenario, craneId, conditions)} data-autofocus="">
             <span className="menu-item-label">Start shift</span>
           </button>
         </div>
@@ -83,7 +113,7 @@ function BerthSetup({ onStart, onBack }: { onStart: (s: BerthScenario, craneId: 
   );
 }
 
-function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, onNextVessel }: BerthAppProps & { scenario: BerthScenario; craneId: string; onNextVessel: () => void }) {
+function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, conditions, onNextVessel }: BerthAppProps & { scenario: BerthScenario; craneId: string; conditions: ShiftConditions; onNextVessel: (hour: number) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [runtime, setRuntime] = useState<BerthRuntime | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
@@ -96,7 +126,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, onNextVes
   const [reportClosed, setReportClosed] = useState(false);
 
   useEffect(() => {
-    const rt = new BerthRuntime(getCranePreset(craneId), scenario);
+    const rt = new BerthRuntime(getCranePreset(craneId), scenario, conditions);
     rt.mount(canvas.current!, rendererPreference()).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     const unsub = rt.subscribe((t) => {
       setTelemetry(t);
@@ -108,6 +138,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, onNextVes
       unsub();
       rt.dispose();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- conditions only seed a new shift
   }, [craneId, scenario]);
 
   useEffect(() => {
@@ -138,6 +169,9 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, onNextVes
     if (s.hoist.overload) out.push('OVERLOAD');
     if (s.hoist.slackRope && s.container.attached) out.push('SLACK ROPE');
     if (s.wind.speed > 18) out.push('HIGH WIND');
+    const env = telemetry.environment;
+    if (env.weather.visibility < 500) out.push('LOW VISIBILITY');
+    if (env.weather.storminess > 0.6) out.push('THUNDERSTORM');
     if (telemetry.stats.hiddenPause) out.push('PAUSED (TAB HIDDEN)');
     else if (telemetry.stats.paused) out.push('PAUSED');
     return out;
@@ -183,6 +217,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, onNextVes
           crewClearance={berth?.crewClearance ?? null}
           shipProgress={berth?.progress ?? null}
           alerts={alerts}
+          environment={telemetry.environment}
         />
       )}
 
@@ -211,7 +246,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, onNextVes
 
       {berth && showCrew && <CrewPanel berth={berth} />}
 
-      {berth?.report && !reportClosed && <TurnaroundPanel report={berth.report} onNextVessel={onNextVessel} onClose={() => setReportClosed(true)} />}
+      {berth?.report && !reportClosed && <TurnaroundPanel report={berth.report} onNextVessel={() => onNextVessel(runtime?.sim.environment.state.timeOfDay ?? conditions.startHour)} onClose={() => setReportClosed(true)} />}
 
       {showManifest && runtime && berth && (
         <aside className="side right manifest-side">

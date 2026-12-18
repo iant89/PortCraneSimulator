@@ -1,0 +1,63 @@
+{
+  "clock": {
+    "timeScale": 12,
+    "startHour": 10,
+    "latitudeDeg": 51.9,
+    "dayOfYear": 110,
+    "northAzimuthDeg": 0
+  },
+  "light": {
+    "sunLux": 100000,
+    "skyLux": [
+      [-18, 0.002],
+      [-12, 0.02],
+      [-6, 3],
+      [-2, 60],
+      [0, 400],
+      [5, 3500],
+      [15, 10000],
+      [40, 18000],
+      [90, 25000]
+    ],
+    "moonLux": 0.05,
+    "overcastDirectFactor": 0.12,
+    "overcastSkyFactor": 0.45,
+    "photocellOnLux": 300,
+    "photocellOffLux": 600,
+    "fogFloodlightsBelowM": 600,
+    "headlightsBelowLux": 1500
+  },
+  "fixtures": {
+    "dockMasts": { "x": -34, "zFrom": -180, "zTo": 180, "spacing": 45, "height": 32, "intensityCd": 90000 },
+    "yardMasts": { "x": -78, "zFrom": -150, "zTo": 150, "spacing": 60, "height": 32, "intensityCd": 90000 },
+    "craneBoom": [
+      { "x": 38, "y": 44, "intensityCd": 120000 },
+      { "x": 22, "y": 44, "intensityCd": 120000 },
+      { "x": 2, "y": 44, "intensityCd": 90000 }
+    ],
+    "workLights": { "intensityCd": 60000 },
+    "shipDeck": { "intensityCd": 50000, "height": 20 }
+  },
+  "weather": {
+    "blendMinutes": 25,
+    "dryingMinutes": 90,
+    "wettingMinutes": 6,
+    "lightningPerSecondAtStorm": 0.07,
+    "directionDriftDeg": 40,
+    "conditions": {
+      "CLEAR": { "cloudCover": 0.12, "rain": 0, "visibility": 25000, "windMean": 4.5, "turbulence": 0.15, "spellMinutes": [60, 180] },
+      "OVERCAST": { "cloudCover": 0.9, "rain": 0, "visibility": 14000, "windMean": 7, "turbulence": 0.2, "spellMinutes": [50, 150] },
+      "RAIN": { "cloudCover": 0.97, "rain": 0.6, "visibility": 3000, "windMean": 9, "turbulence": 0.25, "spellMinutes": [40, 110] },
+      "FOG": { "cloudCover": 0.7, "rain": 0, "visibility": 280, "windMean": 1.8, "turbulence": 0.1, "spellMinutes": [40, 120] },
+      "STORM": { "cloudCover": 1, "rain": 1, "visibility": 1100, "windMean": 15, "turbulence": 0.32, "spellMinutes": [25, 60] }
+    },
+    "transitions": {
+      "CLEAR": { "CLEAR": 0.35, "OVERCAST": 0.5, "FOG": 0.15 },
+      "OVERCAST": { "CLEAR": 0.35, "OVERCAST": 0.15, "RAIN": 0.35, "FOG": 0.1, "STORM": 0.05 },
+      "RAIN": { "OVERCAST": 0.55, "RAIN": 0.15, "STORM": 0.2, "CLEAR": 0.1 },
+      "FOG": { "CLEAR": 0.5, "OVERCAST": 0.5 },
+      "STORM": { "RAIN": 0.7, "OVERCAST": 0.3 }
+    }
+  },
+  "sea": { "waveHeightPerWindSq": 0.005, "maxWaveHeight": 1.1 }
+}

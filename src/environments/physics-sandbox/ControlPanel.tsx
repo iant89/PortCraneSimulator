@@ -4,6 +4,17 @@ import { CONTAINER_TYPES } from '../../gameplay/cargo/ContainerTypes';
 import type { AntiSwayLevel, CraneConfig } from '../../gameplay/crane/CraneConfig';
 import type { WindSettings } from '../../gameplay/environment/WindSystem';
 import type { FrameRateMode } from './SandboxRuntime';
+import type { WeatherMode } from '../../gameplay/environment/EnvironmentSystem';
+import { formatClock } from '../../gameplay/environment/EnvironmentSystem';
+import { WEATHER_MODES } from '../shared/conditions';
+
+export interface SandboxEnvironment {
+  hour: number;
+  weather: WeatherMode;
+  clockRunning: boolean;
+  /** Let the weather set the wind instead of the wind sliders. */
+  weatherWind: boolean;
+}
 import { Group, Panel, Select, Slider } from '../../ui/components/Panel';
 
 export interface SandboxSettings {
@@ -15,6 +26,7 @@ export interface SandboxSettings {
   centreOfPressureOffset: number;
   targetCableLength: number;
   wind: WindSettings;
+  environment: SandboxEnvironment;
   frameRate: FrameRateMode;
   joystickSensitivity: number;
 }
@@ -28,6 +40,9 @@ export interface ControlPanelProps {
   onCableLength: (len: number) => void;
   onHang: () => void;
   onWind: (patch: Partial<WindSettings>) => void;
+  onEnvironment: (patch: Partial<SandboxEnvironment>) => void;
+  /** Live time of day, hours. */
+  timeOfDay: number;
   onFrameRate: (mode: FrameRateMode) => void;
   onStall: (ms: number) => void;
   onResetToPad: (lashed: boolean) => void;
@@ -109,6 +124,12 @@ export function ControlPanel(p: ControlPanelProps) {
         <p className="note">Key bindings: Menu → Controls.</p>
       </Group>
 
+      <Group title="Time and weather">
+        <Slider label={`Time of day (${formatClock(p.timeOfDay)})`} value={p.timeOfDay} min={0} max={23.75} step={0.25} digits={2} unit=" h" onChange={(v) => p.onEnvironment({ hour: v })} />
+        <Select label="Shift clock" value={s.environment.clockRunning ? 'run' : 'hold'} options={[{ value: 'run', label: 'Running' }, { value: 'hold', label: 'Held' }]} onChange={(v) => p.onEnvironment({ clockRunning: v === 'run' })} />
+        <Select label="Weather" value={s.environment.weather} options={WEATHER_MODES.map((m) => ({ value: m.id, label: m.label }))} onChange={(v) => p.onEnvironment({ weather: v })} />
+        <Select label="Wind source" value={s.environment.weatherWind ? 'weather' : 'manual'} options={[{ value: 'manual', label: 'Sliders below' }, { value: 'weather', label: 'Weather' }]} onChange={(v) => p.onEnvironment({ weatherWind: v === 'weather' })} />
+      </Group>
       <Group title="Wind">
         <Slider label="Mean speed @10 m" value={s.wind.meanSpeed} min={0} max={25} step={0.5} unit=" m/s" digits={1} onChange={(v) => p.onWind({ meanSpeed: v })} />
         <Slider label="From direction" value={s.wind.directionDeg} min={0} max={359} step={1} unit="°" digits={0} onChange={(v) => p.onWind({ directionDeg: v })} />

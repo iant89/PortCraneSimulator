@@ -1346,6 +1346,28 @@ button {
   border-left-color: var(--amber);
   background: rgba(255, 176, 32, 0.12);
 }
+.setup-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.setup-chips .chip {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: inherit;
+  background: rgba(18, 22, 27, 0.6);
+  border: 1px solid var(--panel-edge);
+  border-radius: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.setup-chips .chip.on {
+  border-color: var(--amber);
+  background: rgba(255, 176, 32, 0.12);
+}
 .setup-actions {
   display: flex;
   gap: 8px;
@@ -1934,5 +1956,19 @@ button {
 @media (max-width: 600px) {
   .turnaround-stats {
     grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* Berth setup on short landscape phones: one scrolling column (headings stay with their options). */
+@media (max-height: 520px) {
+  .menu-main.berth-setup {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: min(100%, 720px);
+    gap: 8px;
+  }
+  .menu-main.berth-setup > :first-child {
+    margin-top: 0;
   }
 }

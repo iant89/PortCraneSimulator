@@ -12,6 +12,7 @@ import { SoundSystem } from '../../engine/audio/SoundSystem';
 import { REFUSAL_TEXT, type SpreaderEvent } from '../../gameplay/spreader/SpreaderSystem';
 import type { LampId } from './OperatorCab';
 import type { InstrumentData } from './CabDisplays';
+import { formatClock, type EnvironmentEvent, type EnvironmentOptions, type EnvironmentState } from '../../gameplay/environment/EnvironmentSystem';
 
 /** Emulated render frame rates for testing frame-rate independence in the browser (spec §32.3). */
 export type FrameRateMode = 'native' | 120 | 90 | 60 | 30 | 20 | 'variable';
@@ -61,7 +62,16 @@ export interface TelemetrySnapshot {
   stats: FrameStats;
   history: SwingSample[];
   operator: OperatorState;
+  environment: EnvironmentState;
 }
+
+const WEATHER_FORECAST: Record<string, string> = {
+  CLEAR: 'clearing up, good visibility.',
+  OVERCAST: 'cloud thickening, overcast.',
+  RAIN: 'rain moving in. Visibility reducing, wipers on.',
+  FOG: 'fog bank coming in. Visibility will drop below 500 m.',
+  STORM: 'thunderstorm approaching. Strong gusts expected.',
+};
 
 const HISTORY_SECONDS = 40;
 const HISTORY_INTERVAL = 0.05;
@@ -98,6 +108,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   private radioId = 0;
   private lastInstrumentDraw = 0;
   private movedSinceHook = false;
+  private lastLightningWarning = -Infinity;
   operator: OperatorState = {
     workLights: false,
     wipers: false,
@@ -153,6 +164,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     };
     this.input.addSource(pad);
     this.sim.setInputProvider(() => this.input.sample());
+    this.scene.attachEnvironment(this.sim.environment);
   }
 
   async mount(canvas: HTMLCanvasElement, preference: RendererPreference = 'auto'): Promise<void> {
@@ -278,6 +290,17 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.onFrame(deltaMs / 1000);
     this.updateLamps();
     this.scene.update(this.renderState, state.input, state.wind.velocityAtLoad, { lamps: this.operator.lamps }, deltaMs / 1000);
+    this.handleEnvironmentEvents(this.sim.environment.drainEvents());
+    const camera = this.scene.cameras[this.cameraMode];
+    this.scene.updateEnvironment(camera, state.wind.velocityAtLoad, deltaMs / 1000);
+    const env = this.sim.environment.state;
+    const silent = this.userPaused || this.hiddenPause;
+    this.sound.setAmbience({
+      wind: silent ? 0 : state.wind.speed,
+      rain: silent ? 0 : env.weather.rain,
+      inCab: this.cameraMode === 'cab',
+      night: 1 - Math.min(env.light.naturalLux / 2000, 1),
+    });
     if (now - this.lastInstrumentDraw > 150) {
       this.lastInstrumentDraw = now;
       this.scene.updateInstruments(this.instrumentData(state));
@@ -311,7 +334,13 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       cargoAssignment: null,
       crewClearance: state.container.record.state === 'SECURED' ? false : null,
       containersHandled: this.operator.containersHandled,
+      conditions: this.conditionsText(),
     };
+  }
+
+  protected conditionsText(): string {
+    const e = this.sim.environment.state;
+    return `${formatClock(e.timeOfDay)}  ${e.weather.condition}`;
   }
 
   subscribe(listener: (t: TelemetrySnapshot) => void): () => void {
@@ -326,6 +355,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       stats: { ...this.stats },
       history: this.history.slice(),
       operator: { ...this.operator, radio: this.operator.radio.slice(), lamps: { ...this.operator.lamps } },
+      environment: this.sim.environment.snapshot(),
     };
   }
 
@@ -386,6 +416,39 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
           break;
       }
     }
+    this.publish();
+  }
+
+  /** Weather and lighting news on the radio; thunder follows lightning at the speed of sound. */
+  protected handleEnvironmentEvents(events: EnvironmentEvent[]): void {
+    for (const e of events) {
+      const at = formatClock(e.clock / 3600);
+      switch (e.type) {
+        case 'WEATHER':
+          this.radio('CMS', `${at} Met office: ${WEATHER_FORECAST[e.weather!]}`, e.weather === 'STORM' || e.weather === 'FOG' ? 'warn' : 'info');
+          break;
+        case 'FLOODLIGHTS':
+          this.radio('CMS', e.on ? `${at} Terminal floodlights on.${this.operator.workLights ? '' : ' Switch on your work lights (L).'}` : `${at} Terminal floodlights off.`, 'info');
+          break;
+        case 'PHASE':
+          if (e.phase === 'SUNSET') this.radio('CMS', `${at} Sunset.`, 'info');
+          if (e.phase === 'SUNRISE') this.radio('CMS', `${at} First light.`, 'info');
+          break;
+        case 'LIGHTNING':
+          this.sound.thunder(e.distance!);
+          if (e.distance! < 2500 && this.sim.environment.state.clock - this.lastLightningWarning > 1800) {
+            this.lastLightningWarning = this.sim.environment.state.clock;
+            this.radio('SAFETY', `Lightning ${(e.distance! / 1000).toFixed(1)} km away. Keep the spreader low and the crew off the lashing bridges.`, 'warn');
+          }
+          break;
+      }
+    }
+    if (events.length) this.publish();
+  }
+
+  /** Change the shift's time of day or weather (setup screen, sandbox controls). */
+  setEnvironment(options: Partial<EnvironmentOptions>): void {
+    this.sim.environment.configure(options);
     this.publish();
   }
 
@@ -470,6 +533,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
 
   toggleWorkLights(): void {
     this.operator.workLights = !this.operator.workLights;
+    this.sim.environment.setWorkLights(this.operator.workLights);
     this.publish();
   }
 

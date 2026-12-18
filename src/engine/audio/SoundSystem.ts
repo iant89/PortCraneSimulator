@@ -5,11 +5,24 @@
  * from the first pointer or key press. Every call is a no-op when audio is
  * unavailable.
  */
+interface Ambience {
+  windGain: GainNode;
+  windFilter: BiquadFilterNode;
+  whistle: OscillatorNode;
+  whistleGain: GainNode;
+  rainGain: GainNode;
+  rainFilter: BiquadFilterNode;
+  humGain: GainNode;
+}
+
 export class SoundSystem {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private horn: { stop: () => void } | null = null;
   private motor: { osc: OscillatorNode; gain: GainNode } | null = null;
+  private ambience: Ambience | null = null;
+  private ambienceAt = 0;
+  private nextDistant = 0;
   muted = false;
 
   unlock(): void {
@@ -165,6 +178,134 @@ export class SoundSystem {
     const now = ctx.currentTime;
     this.motor.osc.frequency.setTargetAtTime(55 + l * 70, now, 0.1);
     this.motor.gain.gain.setTargetAtTime(l * 0.07, now, 0.15);
+  }
+
+  /**
+   * Environmental audio (spec §22): wind that rises and whistles with the
+   * gusts, rain (drumming on the cab roof from inside), the port's low
+   * industrial hum, and now and then distant clanks and a ship's horn.
+   */
+  setAmbience(a: { wind: number; rain: number; inCab: boolean; night: number }): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.ambienceAt < 0.1) return;
+    this.ambienceAt = now;
+    const amb = (this.ambience ??= this.buildAmbience(ctx));
+    const w = Math.min(a.wind / 22, 1.2);
+    amb.windGain.gain.setTargetAtTime(0.02 + 0.22 * w * w, now, 0.3);
+    amb.windFilter.frequency.setTargetAtTime(220 + 900 * w, now, 0.3);
+    amb.whistleGain.gain.setTargetAtTime(Math.max(0, w - 0.45) * 0.05, now, 0.4);
+    amb.whistle.frequency.setTargetAtTime(700 + 500 * w, now, 0.5);
+    amb.rainGain.gain.setTargetAtTime(a.rain * (a.inCab ? 0.2 : 0.14), now, 0.4);
+    amb.rainFilter.frequency.setTargetAtTime(a.inCab ? 1400 : 3800, now, 0.2);
+    amb.humGain.gain.setTargetAtTime(0.025 * (1 - 0.3 * a.night), now, 1);
+    if (now > this.nextDistant) {
+      this.nextDistant = now + 6 + Math.random() * 14;
+      if (Math.random() < 0.12) this.distantHorn(ctx);
+      else this.distantClank(ctx);
+    }
+  }
+
+  private buildAmbience(ctx: AudioContext): Ambience {
+    const loop = (seconds: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer(ctx, seconds);
+      src.loop = true;
+      src.start();
+      return src;
+    };
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = 'lowpass';
+    windFilter.Q.value = 0.8;
+    const windGain = ctx.createGain();
+    windGain.gain.value = 0;
+    loop(3.1).connect(windFilter).connect(windGain).connect(this.master!);
+    const whistle = ctx.createOscillator();
+    whistle.type = 'sine';
+    const whistleGain = ctx.createGain();
+    whistleGain.gain.value = 0;
+    whistle.connect(whistleGain).connect(this.master!);
+    whistle.start();
+    const rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = 'bandpass';
+    rainFilter.Q.value = 0.6;
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0;
+    loop(2.3).connect(rainFilter).connect(rainGain).connect(this.master!);
+    const humGain = ctx.createGain();
+    humGain.gain.value = 0;
+    for (const f of [50, 100, 150]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = f === 50 ? 1 : 0.35;
+      o.connect(g).connect(humGain);
+      o.start();
+    }
+    humGain.connect(this.master!);
+    return { windGain, windFilter, whistle, whistleGain, rainGain, rainFilter, humGain };
+  }
+
+  private distantClank(ctx: AudioContext): void {
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(110 + Math.random() * 80, t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.4);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 500;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.05 + Math.random() * 0.05, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    o.connect(lp).connect(g).connect(this.master!);
+    o.start(t);
+    o.stop(t + 0.65);
+  }
+
+  /** A ship's horn somewhere across the harbour. */
+  private distantHorn(ctx: AudioContext): void {
+    const t = ctx.currentTime;
+    const len = 1.6 + Math.random() * 1.4;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.07, t + 0.3);
+    g.gain.setValueAtTime(0.07, t + len - 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    lp.connect(g).connect(this.master!);
+    for (const f of [92, 138.5]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + len + 0.05);
+    }
+  }
+
+  /** Thunder: arrives distance / 343 s after the flash, deeper and softer the further away. */
+  thunder(distance: number): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const t = ctx.currentTime + distance / 343;
+    const len = 2.5 + distance / 2000;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, len);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = Math.max(90, 700 - distance / 12);
+    const g = ctx.createGain();
+    const peak = Math.min(0.9, 900 / distance);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + (distance < 1500 ? 0.05 : 0.4));
+    g.gain.exponentialRampToValueAtTime(peak * 0.4, t + len * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(lp).connect(g).connect(this.master!);
+    src.start(t);
   }
 
   dispose(): void {

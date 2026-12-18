@@ -1393,6 +1393,37 @@ button {
   font-size: 12px;
   pointer-events: none;
   z-index: 6;
+  translate: var(--jc-x, 0px) var(--jc-y, 0px);
+}
+.job-card .job-head {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  align-items: center;
+}
+.job-card .job-head b {
+  margin-left: auto;
+}
+.job-grip {
+  color: var(--amber);
+  font-size: 14px;
+  line-height: 1;
+}
+.job-toggle {
+  pointer-events: auto;
+  background: transparent;
+  border: 1px solid var(--panel-edge);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+  min-width: 32px;
+  min-height: 28px;
+  cursor: pointer;
+}
+.job-card.collapsed {
+  width: auto;
+  max-width: min(340px, calc(100vw - 20px));
 }
 .job-card.done {
   border-left-color: var(--green);
@@ -1616,7 +1647,7 @@ button {
     font-size: 10px;
   }
   .job-head {
-    display: none;
+    gap: 6px;
   }
   .job-route,
   .job-status {

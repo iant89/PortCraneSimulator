@@ -6,6 +6,7 @@ import { VesselGeometry } from '../../gameplay/cargo/Vessel';
 import { CraneRuntime } from '../shared/CraneRuntime';
 import type { InstrumentData } from '../shared/CabDisplays';
 import { BerthScene } from './BerthScene';
+import type { TurnaroundReport } from '../../gameplay/cargo/TurnaroundReport';
 import type { BerthScenario } from './scenarios';
 import type { CrewMember, CrewSignal } from '../../gameplay/crew/GroundCrewSystem';
 
@@ -39,6 +40,8 @@ export interface BerthSnapshot {
   crewClearance: boolean | null;
   crew: CrewRow[];
   trucks: TruckRow[];
+  /** Turnaround verification and statistics once the call is complete. */
+  report: TurnaroundReport | null;
   safety: { violations: number; warnings: number; fines: number; last: string | null };
 }
 
@@ -126,6 +129,7 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
       progress: total ? s.completedTransfers / total : 1,
       signal: this.ops.signal,
       crewClearance: this.ops.crewClearance(job.containerId),
+      report: this.ops.report,
       trucks: this.ops.trucks.active().map((t) => ({ id: t.id, plate: t.plate, lane: t.lane, mission: t.mission, cargo: t.cargoId, status: this.ops.trucks.status(t) })),
       crew: this.ops.crew.members.map((m) => ({ id: m.id, name: m.name, role: m.role, activity: m.activity, task: m.order?.label ?? null, waitingFor: m.waitingFor })),
       safety: { violations: safety.count(), warnings: safety.warnings, fines: safety.totalPenalties, last: last ? last.text : null },

@@ -29,6 +29,7 @@ import { LashingSystem, type Restraint } from '../lashing/LashingSystem';
 import { SafetySystem, VIOLATION_LABEL } from '../safety/SafetySystem';
 import { truckConfig, type TruckConfig, type TruckOverrides } from '../trucks/TruckConfig';
 import { TruckSystem, type Truck, type TruckEvent } from '../trucks/TruckSystem';
+import { buildTurnaroundReport, type TurnaroundReport } from './TurnaroundReport';
 
 /**
  * Crane management system for a port call (spec §12.3, §26): owns the
@@ -140,6 +141,12 @@ export class ShipOperations implements CargoWorldRules {
   time = 0;
   /** Imports the crane cannot handle (e.g. over the crane's rated capacity). */
   readonly skipped = new Map<string, string>();
+  /** When the call started, finished discharging and finished loading (shift time, s). */
+  readonly timeline: { startedAt: number; dischargeDoneAt: number | null; loadDoneAt: number | null } = { startedAt: 0, dischargeDoneAt: null, loadDoneAt: null };
+  /** Work done during the call: crew work orders finished, hatch openings and closings, load collisions. */
+  readonly counters = { crewOrders: 0, hatchCycles: 0, collisions: 0 };
+  /** Completion verification and statistics, once the call is complete (spec §26 steps 34–37). */
+  report: TurnaroundReport | null = null;
   /** Current hand signal from the signalman. */
   signal: CrewSignal = 'NONE';
   view: CraneView | null = null;
@@ -461,6 +468,7 @@ export class ShipOperations implements CargoWorldRules {
   }
 
   private orderDone(o: WorkOrder): void {
+    this.counters.crewOrders++;
     if (o.containerId) {
       const e = this.manifest.get(o.containerId);
       if (!e) return;
@@ -565,6 +573,7 @@ export class ShipOperations implements CargoWorldRules {
       if (proc === 'OPEN') {
         if (h.isOpen(b)) {
           this.hatchProcedures.delete(b);
+          this.counters.hatchCycles++;
           this.say(`Hatch open, bay ${bayLabel(b)}. Hold clear for the crane.`, 'ok', 'CREW');
         } else if (!h.cleatsReleased(b)) this.postCleatWork(b, false);
         else this.postHatchDrive(b, true);
@@ -574,6 +583,7 @@ export class ShipOperations implements CargoWorldRules {
         else if (!h.cleatsFitted(b)) this.postCleatWork(b, true);
         else {
           this.hatchProcedures.delete(b);
+          this.counters.hatchCycles++;
           this.say(`Hatch closed and cleated, bay ${bayLabel(b)}.`, 'ok', 'CREW');
         }
       }
@@ -881,6 +891,7 @@ export class ShipOperations implements CargoWorldRules {
       const inHand = [...this.world.containers.values()].some((c) => c.attached);
       if (left === 0 && !inHand) {
         this.phase = 'LOAD';
+        this.timeline.dischargeDoneAt = this.time;
         this.say(`Discharge complete. ${this.remainingExports().length} export containers to load.`, 'ok');
       } else this.dispatchTrucks();
     }
@@ -894,7 +905,15 @@ export class ShipOperations implements CargoWorldRules {
           return;
         }
         this.phase = 'COMPLETE';
-        this.say(`Port call complete: every container secured, hatches closed. ${this.plan.identity.name} ready for departure.`, 'ok');
+        this.timeline.loadDoneAt = this.time;
+        this.report = buildTurnaroundReport(this);
+        if (this.report.ok) {
+          const st = this.report.stats;
+          this.say(`Port call complete: manifest verified, every container secured, hatches closed. ${st.discharged} off, ${st.loaded} on, ${st.movesPerHour.toFixed(1)} moves/h. ${this.plan.identity.name} ready for departure.`, 'ok');
+        } else {
+          const bad = this.report.checks.filter((c) => !c.ok);
+          this.say(`Turnaround verification failed: ${bad.map((c) => `${c.label.toLowerCase()} (${c.details.join(', ')})`).join('; ')}.`, 'warn');
+        }
       }
     }
   }
@@ -953,6 +972,9 @@ export class ShipOperations implements CargoWorldRules {
       }
       case 'PLACED':
         this.landedAt = this.time;
+        break;
+      case 'COLLISION':
+        this.counters.collisions++;
         break;
     }
   }

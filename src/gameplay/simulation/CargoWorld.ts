@@ -321,6 +321,21 @@ export class CargoWorld {
     return best;
   }
 
+  /** The highest resting container whose roof is directly under a point (the spreader's centre), at or below `bottom`. */
+  containerUnderPoint(p: { x: number; z: number }, bottom: number, excludeId: string | null): WorldContainer | null {
+    let best: WorldContainer | null = null;
+    let bestTop = -Infinity;
+    for (const c of this.containers.values()) {
+      if (c.attached || c.instance.containerId === excludeId) continue;
+      const top = c.position.y + c.instance.type.dimensions.height / 2;
+      if (top > bottom + LANDING_TOLERANCE || top <= bestTop) continue;
+      if (pointFootprintDistance(p, footprintOf(c.position, c.yaw, c.instance.type.dimensions)) > 0) continue;
+      best = c;
+      bestTop = top;
+    }
+    return best;
+  }
+
   /** Something resting on top of this container (its roof is not free). */
   hasLoadOnTop(c: WorldContainer): boolean {
     const top = c.position.y + c.instance.type.dimensions.height / 2;

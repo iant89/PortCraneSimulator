@@ -6,10 +6,11 @@ export interface PauseMenuProps {
   onRestart: () => void;
   onSettings: () => void;
   onControls: () => void;
+  onDebug: () => void;
   onMainMenu: () => void;
 }
 
-export function PauseMenu({ onResume, onRestart, onSettings, onControls, onMainMenu }: PauseMenuProps) {
+export function PauseMenu({ onResume, onRestart, onSettings, onControls, onDebug, onMainMenu }: PauseMenuProps) {
   const list = useRef<HTMLDivElement>(null);
   const [confirm, setConfirm] = useState(false);
   useMenuNav(list);
@@ -45,6 +46,10 @@ export function PauseMenu({ onResume, onRestart, onSettings, onControls, onMainM
               </button>
               <button className="menu-item" onClick={onControls}>
                 <span className="menu-item-label">Controls</span>
+              </button>
+              <button className="menu-item" onClick={onDebug}>
+                <span className="menu-item-label">Debug &amp; cheats</span>
+                <span className="menu-item-hint">`</span>
               </button>
               <button className="menu-item" onClick={() => setConfirm(true)}>
                 <span className="menu-item-label">Main Menu</span>

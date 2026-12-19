@@ -13,9 +13,10 @@ import type { BerthScenario } from './scenarios';
 import type { CrewMember, CrewSignal } from '../../gameplay/crew/GroundCrewSystem';
 import { DEFAULT_CONDITIONS, type ShiftConditions } from '../shared/conditions';
 import { CareerSession, type ShiftSetup } from '../../gameplay/career/CareerSession';
-import type { CareerSystem } from '../../gameplay/career/CareerSystem';
+import type { CareerFine, CareerRecord, CareerSystem } from '../../gameplay/career/CareerSystem';
 import { isResumable, type SaveSystem, type ShiftRecord } from '../../gameplay/career/SaveSystem';
 import type { LedgerEntry, LedgerTotals } from '../../gameplay/career/ShiftLedger';
+import { usd } from '../../gameplay/career/money';
 import { AscYard, type AscCrane } from '../../gameplay/yard/AscYard';
 import { ASC_VIEWS, type AscCameraView } from './ascVisuals';
 import type { PerspectiveCamera } from 'three/webgpu';
@@ -73,6 +74,9 @@ export interface BerthSnapshot {
   safety: { violations: number; warnings: number; fines: number; last: string | null };
   /** Shift pay (career shifts only). */
   pay: PaySnapshot | null;
+  /** Fine tickets and permanent record for the operator HUD. */
+  fines: CareerFine[];
+  careerRecord: CareerRecord | null;
   /** The ASC remote-operator console, while its cameras are on screen. */
   asc: AscConsoleSnapshot | null;
 }
@@ -122,6 +126,8 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
   private readonly truckMoving = new Map<string, boolean>();
   /** Horn blasts already played per truck. */
   private readonly honksHeard = new Map<string, number>();
+  /** Fine tickets whose arrival alert has already been played. */
+  private readonly announcedFines = new Set<string>();
   /** Truck being shown in the departure cut scene. */
   private cutTruck: { id: string; time: number } | null = null;
   private readonly cutCamera = new THREE.PerspectiveCamera(45, 16 / 9, 0.5, 2500);
@@ -166,15 +172,28 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
 
   /** Keep a container in view on the cab displays when nothing is under the spreader. */
   protected override onFrame(dt = 0): void {
+    // Real elapsed time, not just simulation time: ignored tickets must age
+    // even while the operator is idle or the game is paused.
+    const escalated = this.session?.updateFines() ?? [];
+    for (const decision of escalated) {
+      this.radio('SAFETY', `Ignored fine escalated to ${usd(decision.amount)} and added a permanent career mark.`, 'warn');
+      if (!this.silent) this.sound.beep('Ignored fine escalated; career record updated');
+    }
     // The yard runs on simulation time: it pauses with the game.
     const t = this.sim.state.time;
     if (!Number.isNaN(this.yardTime)) this.yard.step(Math.min(t - this.yardTime, 0.5));
     this.yardTime = t;
     this.yard.drainEvents();
     const calls = this.ops.drainEvents();
-    // Crew, truck drivers and the CMS come over the handheld: squelch, then the call.
-    if (calls.length && !this.silent) this.sound.radioSquelch();
+    // Crew, truck drivers and the CMS come over the handheld. The shared
+    // radio path plays the two-tone squelch for each call.
     for (const e of calls) this.radio(e.from ?? 'CMS', e.text, e.level);
+    for (const fine of this.session?.career.fineTickets ?? []) {
+      if (this.announcedFines.has(fine.id)) continue;
+      this.announcedFines.add(fine.id);
+      if (!this.silent) this.sound.beep(`Fine ticket issued: ${fine.reason}`);
+      this.radio('SAFETY', `Fine ticket issued: ${fine.reason}. Pay or ignore it on the ticket.`, 'warn');
+    }
     const job = this.ops.currentJob();
     if (job.containerId) this.sim.setFocus(job.containerId);
     const target = job.targetSlot && job.containerId ? this.targetMarker(job) : this.truckMarker(job);
@@ -348,6 +367,18 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
     };
   }
 
+  payFine(id: string) {
+    const decision = this.session?.payFine(id) ?? null;
+    this.publish();
+    return decision;
+  }
+
+  ignoreFine(id: string) {
+    const decision = this.session?.ignoreFine(id) ?? null;
+    this.publish();
+    return decision;
+  }
+
   override dispose(): void {
     this.session?.dispose();
     super.dispose();
@@ -374,6 +405,8 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
       pay: this.session
         ? { totals: { ...this.session.ledger.totals }, recent: this.session.recent.slice(0, 4), entries: this.session.ledger.entries, balance: this.session.career.balance, version: this.session.ledger.version }
         : null,
+      fines: this.session?.career.state.fines.map((fine) => ({ ...fine })) ?? [],
+      careerRecord: this.session ? { ...this.session.career.state.careerRecord } : null,
     };
   }
 }

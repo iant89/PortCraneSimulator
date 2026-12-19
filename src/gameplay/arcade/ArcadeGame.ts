@@ -1,6 +1,6 @@
 import { SeededRandom } from '../../engine/math/random';
-import { approach, clamp, DEG } from '../../engine/math/scalar';
-import { multiply, fromAxisAngle, rotateVec, type Quat } from '../../engine/math/quat';
+import { approach, clamp } from '../../engine/math/scalar';
+import type { Quat } from '../../engine/math/quat';
 import type { Vec3 } from '../../engine/math/vec3';
 import { generatePortCall, getVesselClass } from '../cargo/CargoGenerator';
 import { BERTH_PLACEMENT, QUAY_EDGE_X, QUAY_TOP_Y, ShipOperations } from '../cargo/ShipOperations';
@@ -16,7 +16,6 @@ import { ArcadeScoring, type DeliveryScore, type ScoringEvent } from './ArcadeSc
 const SPREADER_WIDTH = 2.438;
 const FORTY_FOOT = 12.192;
 const TELESCOPE_SPEED = 10;
-const GRAVITY = 9.81;
 /** Lowest a body may hang over open water, m. */
 const WATER_FLOOR = -2;
 
@@ -32,12 +31,10 @@ export interface ArcadeTruck {
   z: number;
   speed: number;
   state: ArcadeTruckState;
-  /** Where it parks relative to the crane's gantry position, m. */
+  /** Where it parks relative to the row being worked, m. */
   offset: number;
   /** Where it is parked (or heading to park) along the berth, m. */
   parkZ: number;
-  /** Chasing the crane to a new bay. */
-  following: boolean;
   cargoId: string | null;
   timer: number;
 }
@@ -48,7 +45,8 @@ export type ArcadeEvent =
   | { type: 'DROP'; containerId: string; truckId: string; score: DeliveryScore }
   | { type: 'HOT'; containerId: string }
   | { type: 'BUMP'; speed: number }
-  | { type: 'TRUCK_ARRIVED'; truckId: string };
+  | { type: 'TRUCK_ARRIVED'; truckId: string }
+  | { type: 'ROW_CLEARED'; bay: number; bonus: number; next: number | null };
 
 export interface ArcadeOptions {
   crane: CraneConfig;
@@ -81,6 +79,13 @@ export class ArcadeGame {
   readonly trucks: ArcadeTruck[] = [];
   /** Free (reachable, nothing on top) boxes on the ship. */
   readonly free = new Set<string>();
+  /** Free boxes in the row being worked: the only ones the spreader will take. */
+  readonly grabbable = new Set<string>();
+  /** The row (bay across the ship) being emptied before the crane moves on. */
+  activeBay = 0;
+  rowsCleared = 0;
+  /** Deck boxes per bay (those with nothing but boxes above them). */
+  private readonly deckBoxes = new Map<number, string[]>();
   /** Boxes worth double, with seconds left. */
   readonly hot = new Map<string, number>();
 
@@ -98,7 +103,6 @@ export class ArcadeGame {
   time = 0;
   input: CraneInput = { trolleyHorizontal: 0, trolleyVertical: 0, hoist: 0, emergencyStop: false, spreaderLock: false, spreaderUnlock: false };
 
-  private sway = { x: 0, z: 0, vx: 0, vz: 0 };
   private autoRaise = 0;
   private readonly events: ArcadeEvent[] = [];
   private readonly rng: SeededRandom;
@@ -116,7 +120,7 @@ export class ArcadeGame {
     this.cfg = options.config ?? ARCADE_CONFIG;
     const seed = options.seed ?? Math.floor(Math.random() * 100000);
     this.rng = new SeededRandom(seed * 13 + 5);
-    const vessel = getVesselClass(options.vesselClassId ?? 'regional-carrier');
+    const vessel = getVesselClass(options.vesselClassId ?? 'coastal-feeder');
     const plan = generatePortCall(vessel, new VesselGeometry(vessel, BERTH_PLACEMENT), { seed, importShare: 0.3, exports: 0, hatchWorkBays: 0 });
     this.crane = cloneCraneConfig(options.crane);
     this.ops = new ShipOperations(plan, this.crane);
@@ -133,10 +137,12 @@ export class ArcadeGame {
     for (const t of this.ops.trucks.trucks) for (const b of Object.values(t.statics)) this.world.removeStatic(b.id);
     this.ops.trucks.trucks.length = 0;
     this.world.touch();
+    this.indexDeck();
+    this.activeBay = this.nextBay(0) ?? 0;
     this.refreshFree();
 
-    // Start right above the free box nearest the quay at mid-ship: the first grab is two seconds away.
-    const first = this.nearestFree(QUAY_EDGE_X, 0);
+    // Start right above the free box nearest the quay in the first row: the first grab is two seconds away.
+    const first = this.nearestFree(QUAY_EDGE_X, this.bayZ(this.activeBay));
     const c = first ? this.world.get(first)! : null;
     this.trolley = c ? c.position.x : 24;
     this.gantry = c ? c.position.z : 0;
@@ -234,8 +240,6 @@ export class ArcadeGame {
 
   private stepCrane(dt: number, input: CraneInput): void {
     const c = this.cfg.crane;
-    const prevVt = this.trolleyVelocity;
-    const prevVg = this.gantryVelocity;
     this.trolleyVelocity = this.drive(this.trolleyVelocity, input.trolleyVertical, c.trolley.maxSpeed, c.trolley.acceleration, c.trolley.braking, dt);
     this.gantryVelocity = this.drive(this.gantryVelocity, input.trolleyHorizontal, c.gantry.maxSpeed, c.gantry.acceleration, c.gantry.braking, dt);
 
@@ -285,25 +289,6 @@ export class ArcadeGame {
     const under = a ?? this.world.containerUnderPoint({ x: this.trolley, z: this.gantry }, this.spreaderBottom, null);
     const lengthTarget = under ? under.instance.type.dimensions.length : FORTY_FOOT;
     if (!a) this.spreaderLength = approach(this.spreaderLength, lengthTarget, TELESCOPE_SPEED * dt);
-
-    // Visual sway: a damped pendulum driven by drive acceleration, a little juice and no consequence.
-    const w = 2 * Math.PI * c.sway.frequency;
-    const zeta = c.sway.damping;
-    const at = (this.trolleyVelocity - prevVt) / dt;
-    const ag = (this.gantryVelocity - prevVg) / dt;
-    const s = this.sway;
-    s.vx += (-w * w * s.x - 2 * zeta * w * s.vx - (w * w * at) / GRAVITY) * dt;
-    s.vz += (-w * w * s.z - 2 * zeta * w * s.vz - (w * w * ag) / GRAVITY) * dt;
-    s.x += s.vx * dt;
-    s.z += s.vz * dt;
-    const max = c.sway.maxAngleDeg * DEG;
-    if (Math.abs(s.x) > max) (s.x = Math.sign(s.x) * max), (s.vx = 0);
-    if (Math.abs(s.z) > max) (s.z = Math.sign(s.z) * max), (s.vz = 0);
-    // Landed bodies do not swing.
-    if (this.spreaderBottom - this.bodyDims().height <= this.supportAt(this.trolley, this.gantry) + 0.05) {
-      s.x *= 1 - Math.min(1, dt * 12);
-      s.z *= 1 - Math.min(1, dt * 12);
-    }
   }
 
   private bump(axis: 'x' | 'y' | 'z'): void {
@@ -329,14 +314,79 @@ export class ArcadeGame {
   /** Recompute which boxes on the ship can be taken (after the cargo world changes). */
   refreshFree(): void {
     this.free.clear();
-    for (const c of this.world.containers.values()) if (c.position.x > QUAY_EDGE_X && this.isReachable(c)) this.free.add(c.instance.containerId);
-    for (const id of [...this.hot.keys()]) if (!this.free.has(id)) this.hot.delete(id);
+    this.grabbable.clear();
+    for (const c of this.world.containers.values()) {
+      if (c.position.x <= QUAY_EDGE_X || !this.isReachable(c)) continue;
+      this.free.add(c.instance.containerId);
+      if (this.bayOf(c.position.z) === this.activeBay) this.grabbable.add(c.instance.containerId);
+    }
+    for (const id of [...this.hot.keys()]) if (!this.grabbable.has(id)) this.hot.delete(id);
+  }
+
+  // --- Rows ---------------------------------------------------------------------
+
+  bayZ(bay: number): number {
+    return this.ops.geometry.bayCentreZ(bay);
+  }
+
+  bayOf(z: number): number {
+    const n = this.ops.geometry.vessel.bays;
+    let best = 0;
+    for (let b = 1; b < n; b++) if (Math.abs(this.bayZ(b) - z) < Math.abs(this.bayZ(best) - z)) best = b;
+    return best;
+  }
+
+  private indexDeck(): void {
+    for (const c of this.world.containers.values()) {
+      if (c.position.x <= QUAY_EDGE_X) continue;
+      const { x, z } = c.position;
+      const top = c.position.y + c.instance.type.dimensions.height / 2;
+      const covered = this.world.statics.some((b) => b.enabled && b.min.y >= top - 0.05 && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z);
+      if (covered) continue;
+      const bay = this.bayOf(z);
+      const list = this.deckBoxes.get(bay) ?? [];
+      list.push(c.instance.containerId);
+      this.deckBoxes.set(bay, list);
+    }
+  }
+
+  /** Deck boxes still on the ship in a row. */
+  rowRemaining(bay = this.activeBay): number {
+    let n = 0;
+    for (const id of this.deckBoxes.get(bay) ?? []) {
+      const c = this.world.get(id);
+      if (c && !c.attached) n++;
+    }
+    return n;
+  }
+
+  /** The nearest row (to a gantry position) that still has a box to take. */
+  private nextBay(fromZ: number): number | null {
+    const has = new Set<number>();
+    for (const c of this.world.containers.values()) if (c.position.x > QUAY_EDGE_X && !c.attached && this.isReachable(c)) has.add(this.bayOf(c.position.z));
+    let best: number | null = null;
+    for (const b of has) if (best === null || Math.abs(this.bayZ(b) - fromZ) < Math.abs(this.bayZ(best) - fromZ)) best = b;
+    return best;
+  }
+
+  /** Row done: pay the bonus, move the marker and the trucks to the next row. */
+  private checkRowCleared(): void {
+    if (this.grabbable.size > 0) return;
+    if (this.attachedId && this.bayOf(this.world.get(this.attachedId)?.position.z ?? Infinity) === this.activeBay) return;
+    const bay = this.activeBay;
+    const next = this.nextBay(this.bayZ(bay));
+    const bonus = this.scoring.rowCleared();
+    this.rowsCleared++;
+    if (next !== null) this.activeBay = next;
+    this.refreshFree();
+    for (const t of this.trucks) if (t.state === 'WAITING' || t.state === 'ARRIVING') t.parkZ = this.bayZ(this.activeBay) + t.offset;
+    this.events.push({ type: 'ROW_CLEARED', bay, bonus, next });
   }
 
   private nearestFree(x: number, z: number): string | null {
     let best: string | null = null;
     let bestD = Infinity;
-    for (const id of this.free) {
+    for (const id of this.grabbable) {
       const c = this.world.get(id)!;
       const d = Math.abs(c.position.x - x) * 0.5 + Math.abs(c.position.z - z);
       if (d < bestD) (bestD = d), (best = id);
@@ -349,7 +399,7 @@ export class ArcadeGame {
     const s = this.cfg.snap;
     let best: WorldContainer | null = null;
     let bestD = Infinity;
-    for (const id of this.free) {
+    for (const id of this.grabbable) {
       const c = this.world.get(id)!;
       const dx = Math.abs(c.position.x - this.trolley);
       const dz = Math.abs(c.position.z - this.gantry);
@@ -426,6 +476,7 @@ export class ArcadeGame {
     const score = this.scoring.delivered({ perfect, hot });
     this.events.push({ type: 'DROP', containerId: id, truckId: t.id, score });
     this.topUpTrucks();
+    this.checkRowCleared();
   }
 
   // --- Hot boxes ---------------------------------------------------------------
@@ -441,9 +492,10 @@ export class ArcadeGame {
     this.hotTimer = 6 + this.rng.next() * 8;
     if (this.rng.next() > this.cfg.round.hotChance * 5) return;
     // Somewhere worth chasing: not the box right under the spreader.
-    const pool = [...this.free].filter((id) => {
+    // Somewhere in the row worth chasing: not the box right under the spreader.
+    const pool = [...this.grabbable].filter((id) => {
       const c = this.world.get(id)!;
-      return Math.abs(c.position.z - this.gantry) > 8 && Math.abs(c.position.z - this.gantry) < 45;
+      return Math.abs(c.position.x - this.trolley) > 4;
     });
     if (!pool.length) return;
     const id = pool[Math.floor(this.rng.next() * pool.length)];
@@ -472,8 +524,8 @@ export class ArcadeGame {
     const lane = freeLanes[Math.floor(this.rng.next() * freeLanes.length)];
     const offset = (this.rng.next() - 0.5) * 2 * 3;
     const index = ++this.truckSeq;
-    const z = parked ? this.gantry + offset : this.gantry + offset - this.cfg.trucks.spawnBack - (this.rng.next() * this.cfg.trucks.stagger);
-    this.trucks.push({ id: `AT-${index}`, index, lane, x: lanes[lane], z, speed: parked ? 0 : this.cfg.trucks.arriveSpeed, state: parked ? 'WAITING' : 'ARRIVING', offset, parkZ: this.gantry + offset, following: false, cargoId: null, timer: 0 });
+    const z = parked ? this.bayZ(this.activeBay) + offset : this.gantry + offset - this.cfg.trucks.spawnBack - (this.rng.next() * this.cfg.trucks.stagger);
+    this.trucks.push({ id: `AT-${index}`, index, lane, x: lanes[lane], z, speed: parked ? 0 : this.cfg.trucks.arriveSpeed, state: parked ? 'WAITING' : 'ARRIVING', offset, parkZ: this.bayZ(this.activeBay) + offset, cargoId: null, timer: 0 });
   }
 
   private stepTrucks(dt: number): void {
@@ -481,13 +533,7 @@ export class ArcadeGame {
     const brake = 14;
     for (const t of this.trucks) {
       if (t.state === 'ARRIVING' || t.state === 'WAITING') {
-        // Stay put while the crane works nearby (a truck that dodged the box would be maddening);
-        // when the crane gantries off to another bay, hurry along to meet it.
-        if (Math.abs(this.gantry + t.offset - t.parkZ) > cfg.repark) t.following = true;
-        if (t.following) {
-          t.parkZ = this.gantry + t.offset;
-          if (Math.abs(this.gantryVelocity) < 0.1 && Math.abs(t.z - t.parkZ) < 0.3) t.following = false;
-        }
+        // Trucks park at the row being worked and move up when it is cleared.
         const target = clamp(t.parkZ, this.gantryRange[0] - 6, this.gantryRange[1] + 6);
         const d = target - t.z;
         const limit = t.state === 'ARRIVING' ? cfg.arriveSpeed : cfg.followSpeed;
@@ -532,16 +578,12 @@ export class ArcadeGame {
     this.aim = { containerId: c?.instance.containerId ?? null, lined: !!c, surfaceY: this.supportAt(this.trolley, this.gantry) };
   }
 
-  /** Spreader swing as a rotation (bottom swings toward +x for a positive x angle). */
-  private swayRotation(): Quat {
-    return multiply(fromAxisAngle({ x: 0, y: 0, z: 1 }, this.sway.x), fromAxisAngle({ x: 1, y: 0, z: 0 }, -this.sway.z));
-  }
-
   renderState(): CraneRenderState {
     const suspension: Vec3 = { x: this.trolley, y: this.suspensionHeight, z: this.gantry };
     const L = this.suspensionHeight - (this.spreaderBottom + this.spreaderHeight);
-    const q = this.swayRotation();
-    const down = rotateVec(q, { x: 0, y: -1, z: 0 });
+    // Arcade: the load never swings; it hangs plumb under the trolley.
+    const q: Quat = { x: 0, y: 0, z: 0, w: 1 };
+    const down = { x: 0, y: -1, z: 0 };
     const centreDrop = L + this.spreaderHeight / 2;
     const spreader: Vec3 = { x: suspension.x + down.x * centreDrop, y: suspension.y + down.y * centreDrop, z: suspension.z + down.z * centreDrop };
     const a = this.attachedId ? this.world.get(this.attachedId) : undefined;

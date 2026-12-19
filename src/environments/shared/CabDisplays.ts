@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { CraneSimulationState } from '../../gameplay/simulation/CraneSimulation';
 import { REFUSAL_TEXT } from '../../gameplay/spreader/SpreaderSystem';
+import { usd } from '../../gameplay/career/money';
 
 /** Everything the cab instruments show (spec §4.3). All values come from simulation state. */
 export interface InstrumentData {
@@ -9,7 +10,7 @@ export interface InstrumentData {
   mode: string;
   /** Elapsed shift time, s. */
   shiftTime: number;
-  /** Shift earnings (net, cr), or null outside a career shift. */
+  /** Shift earnings (net USD), or null outside a career shift. */
   earnings: number | null;
   cargoAssignment: string | null;
   /** Ground crew clearance; null until the crew system exists (Stage 4). */
@@ -124,7 +125,7 @@ export class CabDisplays {
     this.field(g, col[1], 118, 'WIND', `${s.wind.speed.toFixed(1)} m/s`, s.wind.speed > 15 ? RED : s.wind.speed > 10 ? AMBER : GREEN);
     this.field(g, col[2], 118, 'ANTI-SWAY', s.antiSway.active ? `L${s.antiSway.level} ON` : 'MANUAL', s.antiSway.active ? GREEN : AMBER);
     this.field(g, col[0], 180, 'MODE', e ? 'E-STOP' : d.mode, e ? RED : GREEN);
-    this.field(g, col[1], 180, 'EARNINGS', d.earnings === null ? '— —' : `${Math.round(d.earnings).toLocaleString('en-GB')} cr`, d.earnings === null ? DIM : d.earnings < 0 ? RED : GREEN);
+    this.field(g, col[1], 180, 'EARNINGS', d.earnings === null ? '— —' : usd(d.earnings), d.earnings === null ? DIM : d.earnings < 0 ? RED : GREEN);
     this.field(g, col[2], 180, 'HANDLED', String(d.containersHandled));
 
     // Wind direction rose.
@@ -329,7 +330,7 @@ export class CabDisplays {
     g.fillStyle = s.emergencyStop || s.hoist.overload ? RED : DIM;
     g.fillText(s.emergencyStop ? 'E-STOP' : s.hoist.overload ? 'OVERLOAD TRIP' : s.antiSway.active ? `SWAY ASSIST L${s.antiSway.level}` : 'NO SWAY CONTROL', 16, 266);
     g.fillStyle = d.earnings === null ? DIM : d.earnings < 0 ? RED : GREEN;
-    g.fillText(d.earnings === null ? '' : `SHIFT ${Math.round(d.earnings).toLocaleString('en-GB')} cr`, 268, 266);
+    g.fillText(d.earnings === null ? '' : `SHIFT ${usd(d.earnings)}`, 268, 266);
     g.fillStyle = DIM;
     g.fillText(`HANDLED ${d.containersHandled}`, 268, 294);
   }

@@ -8,6 +8,9 @@ import type { CameraMode } from '../../environments/shared/CraneScene';
 import { VirtualJoystick } from './VirtualJoystick';
 import { SpreaderIndicator } from './OperatorHud';
 import { DEFAULT_KEY_BINDINGS, keyLabel, type KeyAction } from '../../gameplay/input/InputSystem';
+import { SPREADER_LENGTH_BY_SIZE } from '../../gameplay/simulation/CraneSimulation';
+import type { ContainerSize } from '../../gameplay/cargo/ContainerTypes';
+import { LockIcon, UnlockIcon } from './Icons';
 
 export interface OperatorControlsProps {
   runtime: CraneRuntime | null;
@@ -70,6 +73,38 @@ function Captions({ captions }: { captions: TelemetrySnapshot['operator']['capti
   );
 }
 
+const LEVER_SIZES: ContainerSize[] = ['20ft', '40ft', '45ft'];
+
+/** A detented mechanical lever for the spreader's telescopic length. */
+function SpreaderLengthLever({ runtime, telemetry }: { runtime: CraneRuntime | null; telemetry: TelemetrySnapshot | null }) {
+  const compatible = runtime?.sim.config.spreader.compatibleSizes ?? (['20ft', '40ft'] as ContainerSize[]);
+  const lengths = LEVER_SIZES.filter((s) => compatible.includes(s));
+  const current = telemetry?.state.spreader.length ?? SPREADER_LENGTH_BY_SIZE['40ft'];
+  const currentSize = lengths.reduce((best, size) => Math.abs(SPREADER_LENGTH_BY_SIZE[size] - current) < Math.abs(SPREADER_LENGTH_BY_SIZE[best] - current) ? size : best, lengths[0] ?? '40ft');
+  const locked = !!telemetry?.state.container.attached || telemetry?.state.spreader.twistlockState === 'LOCKING' || telemetry?.state.spreader.twistlockState === 'UNLOCKING';
+  return (
+    <div className={`spreader-length-lever${locked ? ' locked' : ''}`}>
+      <span className="lever-title">SPREADER LENGTH</span>
+      <div className="lever-control">
+        <input
+          type="range"
+          aria-label="Spreader length"
+          min={0}
+          max={Math.max(1, lengths.length - 1)}
+          step={1}
+          value={Math.max(0, lengths.indexOf(currentSize))}
+          disabled={locked || lengths.length < 2}
+          onChange={(e) => runtime?.setSpreaderLength(lengths[Number(e.target.value)])}
+        />
+        <output>{currentSize.replace('ft', ' FT')}</output>
+      </div>
+      <div className="lever-detents" aria-hidden="true">
+        {lengths.map((size) => <i key={size} className={size === currentSize ? 'on' : ''}>{size.replace('ft', '')}</i>)}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Operator controls shared by every environment: cab switches, the radio,
  * both on-screen joysticks, the spreader buttons, the emergency stop and the
@@ -86,6 +121,7 @@ export function OperatorControls({ runtime, telemetry, camera, extraHint, alarms
   const op = telemetry?.operator;
   const eStop = telemetry?.state.emergencyStop ?? false;
   const lastRadio = op?.radio[op.radio.length - 1];
+  const motionLock = telemetry?.state.input.motionLock ?? null;
 
   const hoistJoystick = useCallback((_x: number, y: number) => runtime && (runtime.joysticks.hoist = y), [runtime]);
   const trolleyJoystick = useCallback(
@@ -160,31 +196,48 @@ export function OperatorControls({ runtime, telemetry, camera, extraHint, alarms
         <VirtualJoystick label="Hoist" axes="vertical" size={stick} onChange={hoistJoystick} hints={controls.touchHints ? { up: 'RAISE', down: 'LOWER' } : undefined} />
         <div className="center-controls">
           {telemetry && <SpreaderIndicator state={telemetry.state} />}
+          <SpreaderLengthLever runtime={runtime} telemetry={telemetry} />
           <div className="spreader-buttons">
             <button
+              type="button"
               className={`spreader-btn lock ${telemetry?.state.spreader.twistlockState === 'LOCKED' ? 'on' : ''}`}
+              aria-label="Lock spreader"
+              title="Lock spreader (L)"
               onPointerDown={(e) => {
                 e.preventDefault();
                 runtime?.requestLock();
               }}
             >
-              LOCK
+              <LockIcon />
+              <small>LOCK</small>
             </button>
             <button
+              type="button"
               className={`spreader-btn unlock ${telemetry?.state.spreader.twistlockState === 'UNLOCKED' ? 'on' : ''}`}
+              aria-label="Unlock spreader"
+              title="Unlock spreader (U)"
               onPointerDown={(e) => {
                 e.preventDefault();
                 runtime?.requestUnlock();
               }}
             >
-              UNLOCK
+              <UnlockIcon />
+              <small>UNLOCK</small>
             </button>
           </div>
           <button className={`estop ${eStop ? 'active' : ''}`} onClick={() => runtime?.toggleEmergencyStop()} aria-pressed={eStop}>
             {eStop ? 'E-STOP\nRESET' : 'E-STOP'}
           </button>
         </div>
-        <VirtualJoystick label="Trolley / gantry" axes="both" size={stick} onChange={trolleyJoystick} hints={controls.touchHints ? { up: 'SHIP', down: 'DOCK', left: 'L', right: 'R' } : undefined} />
+        <VirtualJoystick
+          label="Trolley / gantry"
+          axes="both"
+          size={stick}
+          axisLock={motionLock === 'trolley' ? 'vertical' : motionLock === 'gantry' ? 'horizontal' : null}
+          onChange={trolleyJoystick}
+          hints={controls.touchHints ? { up: 'SHIP', down: 'DOCK', left: 'L', right: 'R' } : undefined}
+        />
+        {motionLock && <span className="axis-lock-indicator">{motionLock === 'trolley' ? 'TROLLEY' : 'GANTRY'} AXIS LOCKED</span>}
       </div>
 
       <div className="keys-hint">

@@ -1,6 +1,7 @@
 import type { CraneSimulationState } from '../../gameplay/simulation/CraneSimulation';
 import { REFUSAL_TEXT } from '../../gameplay/spreader/SpreaderSystem';
 import { formatClock, WEATHER_LABEL, type EnvironmentState } from '../../gameplay/environment/EnvironmentSystem';
+import { usd } from '../../gameplay/career/money';
 
 export interface OperatorHudProps {
   state: CraneSimulationState;
@@ -15,6 +16,8 @@ export interface OperatorHudProps {
   alerts: string[];
   /** Time of day and weather (Stage 7). */
   environment?: EnvironmentState;
+  /** Permanent career-record pay reduction, if any. */
+  careerRecordPenalty?: number;
 }
 
 const visibilityText = (m: number) => (m >= 10000 ? '10+ km' : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
@@ -57,23 +60,27 @@ export function OperatorHud(p: OperatorHudProps) {
       : []),
     { k: 'SHIFT', v: clock(p.shiftTime), wide: true },
     { k: 'HANDLED', v: String(p.containersHandled), wide: true },
-    { k: 'SHIFT PAY', v: p.earnings === null ? '—' : `${Math.round(p.earnings).toLocaleString('en-GB')} cr`, tone: p.earnings === null ? 'dim' : p.earnings < 0 ? 'bad' : 'ok', wide: true },
+    { k: 'SHIFT PAY', v: p.earnings === null ? '—' : usd(p.earnings), tone: p.earnings === null ? 'dim' : p.earnings < 0 ? 'bad' : 'ok', wide: true },
+    ...(p.careerRecordPenalty ? [{ k: 'CAREER RECORD', v: `PAY −${Math.round(p.careerRecordPenalty * 100)}%`, tone: 'warn' as const, wide: true }] : []),
     { k: 'CREW', v: p.crewClearance === null ? '—' : p.crewClearance ? 'CLEAR' : 'HOLD', tone: p.crewClearance === false ? 'bad' : p.crewClearance ? 'ok' : 'dim', wide: true },
     { k: 'SHIP', v: p.shipProgress === null ? '—' : `${Math.round(p.shipProgress * 100)}%`, tone: p.shipProgress === null ? 'dim' : undefined, wide: true },
   ];
   return (
     <div className="hud" role="status">
-      {cells.map((c) => (
-        <div key={c.k} className={`${c.tone ?? ''} ${c.wide ? 'wide-only' : ''}`}>
-          <span>{c.k}</span>
-          <b>{c.v}</b>
-        </div>
-      ))}
-      {p.alerts.map((a) => (
-        <div key={a} className="alarm">
-          {a}
-        </div>
-      ))}
+      <div className="hud-statusbar">
+        <span className="hud-live"><i /> LIVE OPERATIONS</span>
+        <b className={s.emergencyStop || s.hoist.overload ? 'bad' : 'ok'}>{status}</b>
+        <span className="hud-conditions">{p.environment ? `${formatClock(p.environment.timeOfDay)} · ${WEATHER_LABEL[p.environment.weather.condition]}` : 'CRANE CONTROL'}</span>
+      </div>
+      <div className="hud-grid">
+        {cells.map((c) => (
+          <div key={c.k} className={`${c.tone ?? ''} ${c.wide ? 'wide-only' : ''}`}>
+            <span>{c.k}</span>
+            <b>{c.v}</b>
+          </div>
+        ))}
+      </div>
+      {p.alerts.length > 0 && <div className="hud-alarms">{p.alerts.map((a) => <div key={a} className="alarm">{a}</div>)}</div>}
     </div>
   );
 }

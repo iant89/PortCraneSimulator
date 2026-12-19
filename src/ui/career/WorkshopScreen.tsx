@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { buildCraneConfig, CRANE_MODELS, craneStats, factoryConfig, getModel, tierBlocked, tierPrice, tierRedundant, UPGRADES, type CraneStat, type FittedUpgrades, type UpgradeCategoryId } from '../../gameplay/career/CraneCatalogue';
+import { buildCraneConfig, CRANE_MODELS, craneStats, factoryConfig, getModel, purchasableTiers, tierPrice, UPGRADES, type CraneStat, type FittedUpgrades, type UpgradeCategoryId } from '../../gameplay/career/CraneCatalogue';
 import type { CareerSystem } from '../../gameplay/career/CareerSystem';
 import { useMenuNav } from '../menu/useMenuNav';
+import { usd } from '../../gameplay/career/money';
 
-export const credits = (n: number) => `${Math.round(n).toLocaleString('en-GB')} cr`;
+/** Kept as the existing import name for career screens; all values are USD. */
+export { usd };
 
 const fmt = (s: CraneStat) => (typeof s.value === 'number' ? `${s.value >= 100 ? Math.round(s.value).toLocaleString('en-GB') : s.value.toFixed(2)}${s.unit ? ` ${s.unit}` : ''}` : s.value);
 
@@ -56,13 +58,13 @@ export function WorkshopScreen({ career, onChange, onBack }: WorkshopScreenProps
 
   const buyCrane = () => {
     const r = career.buyCrane(selected);
-    if (r.ok) after(`Bought the ${config.name} crane for ${credits(r.price)}. It is now your crane for the next shift.`);
+    if (r.ok) after(`Bought the ${config.name} crane for ${usd(r.price)}. It is now your crane for the next shift.`);
     else setMessage(r.reason);
   };
 
   const fit = (cat: UpgradeCategoryId) => {
     const r = career.buyUpgrade(selected, cat);
-    if (r.ok) after(`Fitted ${UPGRADES.find((u) => u.id === cat)!.tiers[r.tier! - 1].name} for ${credits(r.price)}.`);
+    if (r.ok) after(`Purchased ${UPGRADES.find((u) => u.id === cat)!.tiers[r.tier! - 1].name} for ${usd(r.price)}.`);
     else setMessage(r.reason);
   };
 
@@ -70,7 +72,7 @@ export function WorkshopScreen({ career, onChange, onBack }: WorkshopScreenProps
     <div className="settings workshop screen-in">
       <div className="settings-head">
         <h2>Crane workshop</h2>
-        <span className="chip static balance">{credits(career.balance)}</span>
+        <span className="chip static balance">{usd(career.balance)}</span>
         <button className="back-btn" onClick={onBack}>
           Back
         </button>
@@ -86,7 +88,7 @@ export function WorkshopScreen({ career, onChange, onBack }: WorkshopScreenProps
                 <b>
                   Gen {c.generation} · {c.name}
                 </b>
-                <span>{active ? 'In service · your crane' : own ? 'Owned · in the yard' : m.price === 0 ? 'Starting crane' : credits(m.price)}</span>
+                <span>{active ? 'In service · your crane' : own ? 'Owned · in the yard' : m.price === 0 ? 'Starting crane' : usd(m.price)}</span>
               </button>
             );
           })}
@@ -110,7 +112,7 @@ export function WorkshopScreen({ career, onChange, onBack }: WorkshopScreenProps
               )
             ) : (
               <button className="chip buy" onClick={buyCrane} disabled={!career.checkCranePurchase(selected).ok}>
-                Buy · {credits(model.price)}
+                Purchase · {usd(model.price)}
               </button>
             )}
           </div>
@@ -134,26 +136,36 @@ export function WorkshopScreen({ career, onChange, onBack }: WorkshopScreenProps
                   const fitted = career.fittedTier(selected, cat.id);
                   const check = career.checkUpgrade(selected, cat.id);
                   const nextTier = check.tier ? cat.tiers[check.tier - 1] : null;
+                  const options = purchasableTiers(selected, cat.id);
+                  const purchased = options.filter((tier) => tier <= fitted).length;
+                  const fullyUpgraded = (!check.ok && check.reason === 'Fully upgraded') || (options.length > 0 && purchased === options.length);
                   return (
-                    <div key={cat.id} className="upgrade-row" onMouseEnter={() => setPreview(cat.id)} onFocus={() => setPreview(cat.id)}>
+                    <div key={cat.id} className={`upgrade-row${fullyUpgraded ? ' fully-upgraded' : ''}`} onMouseEnter={() => setPreview(cat.id)} onFocus={() => setPreview(cat.id)}>
                       <div className="upgrade-head">
                         <b>{cat.label}</b>
-                        <span className="pips" aria-label={`${fitted} of ${cat.tiers.length} fitted`}>
-                          {cat.tiers.map((_, i) => {
-                            const t = i + 1;
-                            const state = tierBlocked(selected, cat.id, t) ? 'blocked' : t <= fitted || tierRedundant(selected, cat.id, t) ? 'on' : '';
-                            return <i key={t} className={state} title={cat.tiers[i].name} />;
-                          })}
-                        </span>
+                        {fullyUpgraded ? (
+                          <span className="fully-upgraded-badge">FULLY UPGRADED</span>
+                        ) : (
+                          <span
+                            className="upgrade-progress"
+                            role="progressbar"
+                            aria-label={`${cat.label} upgrades`}
+                            aria-valuemin={0}
+                            aria-valuemax={options.length}
+                            aria-valuenow={purchased}
+                          >
+                            <i style={{ width: `${options.length ? (purchased / options.length) * 100 : 100}%` }} />
+                            <b>{purchased}/{options.length}</b>
+                          </span>
+                        )}
                       </div>
-                      <p>{nextTier ? `${nextTier.name}: ${nextTier.description}` : check.ok === false && check.reason === 'Fully upgraded' ? `${cat.summary} Fully upgraded.` : cat.summary}</p>
-                      {nextTier ? (
-                        <button className="chip" disabled={!check.ok} onClick={() => fit(cat.id)} title={check.ok ? undefined : check.reason}>
-                          {check.ok ? `Fit · ${credits(check.price)}` : `${credits(tierPrice(model, cat.id, check.tier!))} · ${check.reason}`}
+                      <p>{nextTier ? `${nextTier.name}: ${nextTier.description}` : cat.summary}</p>
+                      {!fullyUpgraded && nextTier && (
+                        <button className="chip buy" disabled={!check.ok} onClick={() => fit(cat.id)} title={check.ok ? undefined : check.reason}>
+                          Purchase <span className="purchase-price">{usd(check.ok ? check.price : tierPrice(model, cat.id, check.tier!))}</span>
                         </button>
-                      ) : (
-                        <span className="chip static">Complete</span>
                       )}
+                      {!fullyUpgraded && !check.ok && <small className="upgrade-reason">{check.reason}</small>}
                     </div>
                   );
                 })}

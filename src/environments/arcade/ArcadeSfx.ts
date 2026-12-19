@@ -69,6 +69,13 @@ export class ArcadeSfx {
     this.tone(1568, 0.09, 0.12, 'sine', 0.12);
   }
 
+  /** Row cleared: a fanfare. */
+  rowCleared(): void {
+    const notes = [523, 659, 784, 1046, 784, 1046, 1318];
+    notes.forEach((f, i) => this.tone(f, i * 0.08, i === notes.length - 1 ? 0.5 : 0.12, 'square', 0.12));
+    this.tone(130, 0, 0.6, 'triangle', 0.3, 65);
+  }
+
   tick(): void {
     this.tone(1200, 0, 0.04, 'square', 0.06);
   }

@@ -3,7 +3,9 @@ import type { CraneRenderState } from '../../gameplay/simulation/CraneSimulation
 import { appearanceOf, cabOf, designOf, type CraneAppearance, type CraneConfig, type CraneDesign } from '../../gameplay/crane/CraneConfig';
 import type { ContainerInstance } from '../../gameplay/cargo/ContainerTypes';
 import type { CraneInput } from '../../gameplay/input/CraneInput';
-import { CAB_EYE, OperatorCab, type CabControlsState } from './OperatorCab';
+import { CAB_EYE, CAB_EYE_LEANING, OperatorCab, type CabControlsState } from './OperatorCab';
+import { LaserGuides, type LaserFrame } from './LaserGuides';
+import { applyCabLook } from './cabLook';
 import type { InstrumentData } from './CabDisplays';
 import { EnvironmentView } from './EnvironmentView';
 import { addCraneDetails } from './craneDetails';
@@ -78,8 +80,18 @@ export const containerTexture = (label: string, color: string) => {
   return tex;
 };
 
-/** cctv: the trolley camera looking down the ropes (only on cranes fitted with one). */
-export type CameraMode = 'cab' | 'orbit' | 'side' | 'cctv';
+/**
+ * cab: the operator's seat. floor: straight down from under the cab's floor window.
+ * spreader: two container heights above the spreader, looking straight down.
+ * cctv: the trolley camera looking down the ropes (only on cranes fitted with one).
+ */
+export type CameraMode = 'cab' | 'floor' | 'spreader' | 'orbit' | 'side' | 'cctv';
+
+export const CAMERA_LABELS: Record<CameraMode, string> = { cab: 'Cab', floor: 'Floor', spreader: 'Spreader', orbit: 'Orbit', side: 'Side', cctv: 'CCTV' };
+
+/** Spreader camera height above the spreader: two standard container heights, m. */
+export const SPREADER_CAM_HEIGHT = 2 * 2.591;
+
 
 export abstract class CraneScene {
   readonly scene = new THREE.Scene();
@@ -122,6 +134,12 @@ export abstract class CraneScene {
   /** Cab-camera look offsets controlled by the inspection drag (radians). */
   cabYaw = 0.1;
   cabPitch = -1.45;
+  /** How far the operator leans forward over the glass floor, 0 (seated) to 1. */
+  cabLean = 0;
+  /** Laser guide lines projected from the spreader / container corners. */
+  readonly lasers = new LaserGuides();
+  private spreaderHalfHeight = 0.5;
+  private readonly spreaderEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   /** Cab sway on its hangers and drive vibration (off with reduced motion). */
   private motion = true;
   private readonly sway = { lastTrolley: NaN, lastGantry: NaN, vt: 0, vg: 0, at: 0, ag: 0, roll: 0, rollRate: 0, pitch: 0, pitchRate: 0, t: 0 };
@@ -184,7 +202,18 @@ export abstract class CraneScene {
       orbit: new THREE.PerspectiveCamera(50, aspect, 0.5, 2000),
       side: new THREE.PerspectiveCamera(40, aspect, 0.5, 2000),
       cctv: new THREE.PerspectiveCamera(46, aspect, 0.2, 400),
+      floor: new THREE.PerspectiveCamera(52, aspect, 0.05, 400),
+      spreader: new THREE.PerspectiveCamera(74, aspect, 0.1, 400),
     };
+    // Floor window: just under the glass, looking straight down with the sea at the top of the screen.
+    const floor = this.cameras.floor;
+    floor.rotation.order = 'YXZ';
+    floor.rotation.set(-Math.PI / 2, -Math.PI / 2, 0);
+    floor.position.copy(this.cab.floorViewPoint);
+    this.cab.group.add(floor);
+    this.cameras.spreader.rotation.order = 'YXZ';
+    this.spreaderHalfHeight = config.structure.spreaderHeight / 2;
+    this.scene.add(this.lasers.group);
     // Trolley CCTV: under the sheave housing, looking straight down the ropes.
     const cctv = this.cameras.cctv;
     cctv.position.set(0.4, this.suspensionHeight - 0.2, 1.9);
@@ -570,6 +599,7 @@ export abstract class CraneScene {
 
   setCraneConfig(config: CraneConfig): void {
     this.suspensionHeight = config.structure.suspensionHeight;
+    this.spreaderHalfHeight = config.structure.spreaderHeight / 2;
     if (this.spreaderParts) this.spreaderParts.setFlippers(config.spreader.alignmentAssist);
   }
 
@@ -640,11 +670,36 @@ export abstract class CraneScene {
     sock.rotation.z = -(1 - Math.min(speed / 12, 1)) * 1.1;
 
     this.cameras.cab.rotation.set(this.cabPitch, -Math.PI / 2 + this.cabYaw, 0);
+    const lean = this.cabLean * this.cabLean * (3 - 2 * this.cabLean);
+    this.cameras.cab.position.lerpVectors(CAB_EYE, CAB_EYE_LEANING, lean);
+
+    // Spreader camera: follows the spreader's position and heading, never its roll, so the view stays plumb.
+    this.spreaderEuler.setFromQuaternion(this.spreader.quaternion, 'YXZ');
+    const spc = this.cameras.spreader;
+    spc.position.set(sp.x, sp.y + this.spreaderHalfHeight + SPREADER_CAM_HEIGHT, sp.z);
+    spc.rotation.set(-Math.PI / 2, this.spreaderEuler.y - Math.PI / 2, 0);
     this.updateCabMotion(state, dt);
 
     const side = this.cameras.side;
     side.position.set(state.trolleyPosition - 4, 24, state.gantryPosition + 75);
     side.lookAt(state.trolleyPosition, 24, state.gantryPosition);
+  }
+
+  /**
+   * Cab inspection look (drag). Past the steepest seated angle, looking
+   * further down leans the operator forward over the glass floor; looking
+   * back up sits them back before the view tilts up again.
+   */
+  lookAround(dYaw: number, dPitch: number): void {
+    const v = applyCabLook({ yaw: this.cabYaw, pitch: this.cabPitch, lean: this.cabLean }, dYaw, dPitch);
+    this.cabYaw = v.yaw;
+    this.cabPitch = v.pitch;
+    this.cabLean = v.lean;
+  }
+
+  /** Show or hide the laser guides, with this frame's beams (see LaserGuides). */
+  setLasers(frame: LaserFrame | null): void {
+    this.lasers.update(frame);
   }
 
   updateInstruments(data: InstrumentData): void {

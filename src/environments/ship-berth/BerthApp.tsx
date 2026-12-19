@@ -1,9 +1,8 @@
-import { PlacementSensor } from '../../ui/components/PlacementSensor';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { BerthRuntime, type BerthSnapshot } from './BerthRuntime';
 import { BERTH_SCENARIOS, type BerthScenario } from './scenarios';
 import type { TelemetrySnapshot } from '../shared/CraneRuntime';
-import type { CameraMode } from '../shared/CraneScene';
+import { CAMERA_LABELS, type CameraMode } from '../shared/CraneScene';
 import type { RendererPreference } from '../../engine/rendering/createRenderer';
 import { CRANE_PRESETS, getCranePreset } from '../../gameplay/crane/cranePresets';
 import type { CareerSystem } from '../../gameplay/career/CareerSystem';
@@ -18,6 +17,7 @@ import { ManifestPanel } from '../../ui/components/ManifestPanel';
 import { CrewPanel, SignalBadge } from '../../ui/components/CrewPanel';
 import { MenuBackground } from '../../ui/menu/MenuBackground';
 import { TurnaroundPanel } from '../../ui/components/TurnaroundPanel';
+import { AscConsole } from '../../ui/components/AscConsole';
 import { conditionsFromUrl, currentDifficulty, DEFAULT_CONDITIONS, onDifficultyChange, setCurrentDifficulty, START_TIMES, WEATHER_MODES, type ShiftConditions } from '../shared/conditions';
 import { DIFFICULTIES, getDifficulty, payNote, type DifficultyId } from '../../gameplay/difficulty/Difficulty';
 import { FineTicket } from '../../ui/components/FineTicket';
@@ -261,15 +261,35 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
   }, [runtime, menuOpen, paused, fineTicket?.id]);
 
   const onCameraChange = (mode: CameraMode) => {
+    runtime?.setAscView(null);
     runtime?.setCameraMode(mode);
     setCamera(mode);
+  };
+  const ascOn = !!berth?.asc;
+  /** Refresh the console straight away after a change (the snapshot otherwise ticks at 10 Hz). */
+  const asc = (f: (rt: BerthRuntime) => void) => {
+    if (!runtime) return;
+    f(runtime);
+    setBerth(runtime.berthSnapshot());
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.code === 'KeyP') setPaused((p) => !p);
-      if (e.code === 'KeyC') {
+      // ASC remote-operator cameras: V opens them / steps the camera, [ ] the crane, Enter approves, Esc leaves.
+      if (e.code === 'KeyV') asc((rt) => (rt.ascCameraOn ? rt.cycleAscView() : rt.setAscView()));
+      if (ascOn && e.code === 'BracketLeft') asc((rt) => rt.cycleAsc(-1));
+      if (ascOn && e.code === 'BracketRight') asc((rt) => rt.cycleAsc(1));
+      if (ascOn && (e.code === 'Enter' || e.code === 'NumpadEnter')) asc((rt) => rt.approveAscLanding());
+      if (ascOn && e.code === 'Escape') {
+        // Leave the yard cameras rather than open the pause menu.
+        e.preventDefault();
+        asc((rt) => rt.setAscView(null));
+      }
+      if (e.code === 'KeyC' && ascOn) {
+        asc((rt) => rt.setAscView(null));
+      } else if (e.code === 'KeyC') {
         const modes = runtime?.cameraModes ?? ['cab', 'orbit', 'side'];
         onCameraChange(modes[(modes.indexOf(camera) + 1) % modes.length]);
       }
@@ -277,8 +297,9 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
       // K, not G: G is the work-lights switch.
       if (e.code === 'KeyK') setShowCrew((c) => !c);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Capture phase, so Esc can leave the yard cameras before the pause menu sees it.
+    window.addEventListener('keydown', onKey, { capture: true });
+    return () => window.removeEventListener('keydown', onKey, { capture: true });
   });
 
   const alerts = useMemo(() => {
@@ -301,7 +322,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
   const placement = telemetry?.state.placement;
 
   return (
-    <div className={`sandbox berth ${showManifest ? 'manifest-open' : ''}`}>
+    <div className={`sandbox berth ${showManifest ? 'manifest-open' : ''} ${ascOn ? 'asc-cams' : ''}`}>
       <canvas ref={canvas} className="viewport" />
 
       <header className="topbar">
@@ -310,10 +331,13 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
         </div>
         <div className="seg">
           {(runtime?.cameraModes ?? (['cab', 'orbit', 'side'] as CameraMode[])).map((m) => (
-            <button key={m} className={camera === m ? 'on' : ''} onClick={() => onCameraChange(m)}>
-              {m === 'cab' ? 'Cab' : m === 'orbit' ? 'Orbit' : m === 'side' ? 'Side' : 'CCTV'}
+            <button key={m} className={camera === m && !ascOn ? 'on' : ''} onClick={() => onCameraChange(m)}>
+              {CAMERA_LABELS[m]}
             </button>
           ))}
+          <button className={ascOn ? 'on' : ''} onClick={() => asc((rt) => rt.setAscView(ascOn ? null : undefined))} title="Automated stacking crane cameras (V)">
+            ASC
+          </button>
         </div>
         <div className="seg">
           {onOpenMenu && <button className="menu-control" onClick={onOpenMenu} aria-label="Open menu"><MenuIcon /> <span>Menu</span></button>}
@@ -327,7 +351,18 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
         </div>
       </header>
 
-      {telemetry && op && (
+      {berth?.asc && telemetry && (
+        <AscConsole
+          asc={berth.asc}
+          timeOfDay={telemetry.environment.timeOfDay}
+          onCrane={(id) => asc((rt) => rt.setAscView(id))}
+          onView={(v) => asc((rt) => rt.setAscView(undefined, v))}
+          onApprove={() => asc((rt) => rt.approveAscLanding())}
+          onExit={() => asc((rt) => rt.setAscView(null))}
+        />
+      )}
+
+      {telemetry && op && !ascOn && (
         <OperatorHud
           state={telemetry.state}
           shiftTime={op.shiftTime}
@@ -341,9 +376,9 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
         />
       )}
 
-      {job && (
+      {job && !ascOn && (
         <div
-          className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''} ${placement?.verdict.guide ? 'sensing' : ''} ${jobCollapsed ? 'collapsed' : ''}`}
+          className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''} ${jobCollapsed ? 'collapsed' : ''}`}
           style={{ '--jc-x': `${jobPos.x}px`, '--jc-y': `${jobPos.y}px` } as CSSProperties}
           aria-live="polite"
         >
@@ -376,7 +411,6 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
           {!jobCollapsed && <div className={`job-status ${placement ? (placement.verdict.ok ? 'ok' : 'bad') : ''}`}>
             {placement ? (placement.verdict.ok ? `Release OK${placement.verdict.label ? `: ${placement.verdict.label}` : ''}` : placement.verdict.reason) : job.status}
           </div>}
-          {!jobCollapsed && placement?.verdict.guide && <PlacementSensor guide={placement.verdict.guide} ok={placement.verdict.ok} />}
           {!jobCollapsed && berth && !showCrew && (
             <div className="job-signal">
               <SignalBadge signal={berth.signal} />
@@ -385,19 +419,19 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
         </div>
       )}
 
-      {berth && showCrew && <CrewPanel berth={berth} />}
+      {berth && showCrew && !ascOn && <CrewPanel berth={berth} />}
 
       {berth?.pay && <PayTicker pay={berth.pay} />}
 
       {berth?.report && !reportClosed && <TurnaroundPanel report={berth.report} pay={berth.pay} onNextVessel={() => onNextVessel(runtime?.sim.environment.state.timeOfDay ?? conditions.startHour)} onClose={() => setReportClosed(true)} />}
 
-      {showManifest && runtime && berth && (
+      {showManifest && runtime && berth && !ascOn && (
         <aside className="side right manifest-side">
           <ManifestPanel manifest={runtime.ops.manifest} version={berth.manifestVersion} jobContainerId={job?.containerId ?? null} onClose={() => setShowManifest(false)} />
         </aside>
       )}
 
-      <OperatorControls runtime={runtime} telemetry={telemetry} camera={camera} extraHint="M manifest · K crew" alarms={alerts} />
+      {!ascOn && <OperatorControls runtime={runtime} telemetry={telemetry} camera={camera} extraHint="M manifest · K crew · V yard cams" alarms={alerts} />}
 
       {fineTicket && runtime && <FineTicket fine={fineTicket} onPay={(id) => runtime.payFine(id)} onIgnore={(id) => runtime.ignoreFine(id)} />}
 

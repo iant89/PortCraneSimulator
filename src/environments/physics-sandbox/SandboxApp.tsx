@@ -11,6 +11,7 @@ import { DEFAULT_WIND, type WindSettings } from '../../gameplay/environment/Wind
 import type { DifficultyId } from '../../gameplay/difficulty/Difficulty';
 import type { RendererPreference } from '../../engine/rendering/createRenderer';
 import type { CameraMode } from './SandboxScene';
+import { CAMERA_LABELS } from '../shared/CraneScene';
 import { OperatorHud } from '../../ui/components/OperatorHud';
 import { MenuIcon } from '../../ui/components/Icons';
 
@@ -164,7 +165,10 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyP' && !(e.target instanceof HTMLInputElement)) togglePause();
-      if (e.code === 'KeyC' && !(e.target instanceof HTMLInputElement)) onCameraChange(camera === 'cab' ? 'orbit' : camera === 'orbit' ? 'side' : 'cab');
+      if (e.code === 'KeyC' && !(e.target instanceof HTMLInputElement)) {
+        const modes = runtime?.cameraModes ?? (['cab', 'orbit', 'side'] as CameraMode[]);
+        onCameraChange(modes[(modes.indexOf(camera) + 1) % modes.length]);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -192,9 +196,9 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
           PORT CRANE SIMULATOR <span>Sandbox · Stage 2</span>
         </div>
         <div className="seg">
-          {(['cab', 'orbit', 'side'] as CameraMode[]).map((m) => (
+          {(runtime?.cameraModes ?? (['cab', 'orbit', 'side'] as CameraMode[])).map((m) => (
             <button key={m} className={camera === m ? 'on' : ''} onClick={() => onCameraChange(m)}>
-              {m === 'cab' ? 'Cab' : m === 'orbit' ? 'Orbit' : 'Side'}
+              {CAMERA_LABELS[m]}
             </button>
           ))}
         </div>

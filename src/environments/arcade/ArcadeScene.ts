@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import type { CraneRenderState } from '../../gameplay/simulation/CraneSimulation';
 import type { CraneInput } from '../../gameplay/input/CraneInput';
-import type { ArcadeGame, ArcadeTruck } from '../../gameplay/arcade/ArcadeGame';
+import type { ArcadeEvent, ArcadeGame, ArcadeTruck } from '../../gameplay/arcade/ArcadeGame';
+import { ArcadeParticles } from './ArcadeParticles';
 import type { Truck } from '../../gameplay/trucks/TruckSystem';
 import { BerthScene } from '../ship-berth/BerthScene';
 import { TruckFigure } from '../ship-berth/truckVisuals';
@@ -12,6 +13,13 @@ import type { CabControlsState } from '../shared/OperatorCab';
 const GREEN = 0x39ff88;
 const GOLD = 0xffc233;
 const WHITE = 0xffffff;
+const FIREWORKS = [
+  [0xff4fd8, 0xffffff, 0xffb0f0],
+  [0x39ff88, 0xd4ffe6, 0xffffff],
+  [0xffd23a, 0xff7a1a, 0xffffff],
+  [0x5fd0ff, 0xb48cff, 0xffffff],
+];
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 const glowMaterial = (color: number, opacity: number) =>
   new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, fog: false });
@@ -49,7 +57,13 @@ export class ArcadeScene extends BerthScene {
   private readonly aimGlow: THREE.Mesh;
   private readonly hotMarkers: Array<{ beacon: THREE.Group; glow: THREE.Mesh }> = [];
   private readonly dropZones: THREE.Mesh[] = [];
+  /** Soft glow on every box in the row being worked. */
+  private readonly rowGlows: THREE.Mesh[] = [];
+  /** Beam and chevrons over the row being worked. */
+  private readonly rowMarker = new THREE.Group();
+  readonly fx = new ArcadeParticles();
   private t = 0;
+  private emberClock = 0;
 
   constructor(private readonly game: ArcadeGame) {
     super(game.crane, game.ops);
@@ -79,7 +93,81 @@ export class ArcadeScene extends BerthScene {
       this.scene.add(zone);
       this.dropZones.push(zone);
     }
+    for (let i = 0; i < 24; i++) {
+      const g = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), glowMaterial(0x6fe3ff, 0.12));
+      g.visible = false;
+      this.scene.add(g);
+      this.rowGlows.push(g);
+    }
+    this.buildRowMarker();
+    this.scene.add(this.rowMarker, this.fx.group);
     this.setJobMarkers(null, null);
+  }
+
+  private buildRowMarker(): void {
+    const chevMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x6fe3ff).multiplyScalar(2.2), toneMapped: false, fog: false, transparent: true, opacity: 0.9 });
+    for (let i = 0; i < 3; i++) {
+      const c = new THREE.Mesh(new THREE.ConeGeometry(1.6, 2.2, 3), chevMat);
+      c.rotation.x = Math.PI;
+      c.name = `chev${i}`;
+      this.rowMarker.add(c);
+    }
+  }
+
+  /** Bursts, rings and fireworks for game events. */
+  handle(e: ArcadeEvent): void {
+    const g = this.game;
+    const fx = this.fx;
+    switch (e.type) {
+      case 'GRAB': {
+        const c = g.world.get(e.containerId);
+        if (!c) break;
+        const d = c.instance.type.dimensions;
+        const top = c.position.y + d.height / 2;
+        // Sparks off the four twistlocks.
+        for (const sx of [-1, 1])
+          for (const sz of [-1, 1])
+            fx.burst({ x: c.position.x + (sx * d.width) / 2, y: top, z: c.position.z + (sz * d.length) / 2 }, { count: 14, palette: e.hot ? [0xffc233, 0xfff1a8] : [0xfff4c2, 0xffb020, 0xffffff], speed: [4, 11], up: 0.9, life: [0.25, 0.6], size: [0.08, 0.16], gravity: 14, stretch: 0.05, glow: 3 });
+        fx.ring({ x: c.position.x, y: top, z: c.position.z }, e.hot ? GOLD : 0xffe08a, 6, 0.35);
+        break;
+      }
+      case 'DROP': {
+        const t = g.trucks.find((x) => x.id === e.truckId);
+        if (!t) break;
+        const deck = g.ops.truckConfig.trailer.deckHeight;
+        const sc = e.score;
+        const count = 40 + sc.multiplier * 14 + (sc.perfect ? 40 : 0);
+        const palette = sc.hot ? [0xffc233, 0xffe58a, 0xff9a1f] : [0x39ff88, 0x5fd0ff, 0xff4fd8, 0xffd23a, 0xffffff, 0xff5a3c];
+        fx.burst({ x: t.x, y: deck + 3, z: t.z }, { count, palette, speed: [5, 13 + sc.multiplier], up: 1.6, spread: { x: 2, y: 1, z: 10 }, life: [0.9, 1.8], size: [0.25, 0.5], gravity: 7, drag: 1.4, glow: 2 });
+        fx.ring({ x: t.x, y: deck, z: t.z }, sc.perfect ? GREEN : 0x5fd0ff, sc.perfect ? 14 : 9, 0.55);
+        if (sc.perfect) fx.later(0.12, () => fx.ring({ x: t.x, y: deck, z: t.z }, 0xffffff, 18, 0.5));
+        break;
+      }
+      case 'LEVEL_UP': {
+        const s = { x: g.trolley, y: g.spreaderBottom + 1, z: g.gantry };
+        fx.burst(s, { count: 30 + e.level * 10, palette: [0xffb020, 0xffe08a, 0xff5a2a], speed: [6, 14], up: 0.4, life: [0.5, 1], size: [0.1, 0.2], gravity: 4, stretch: 0.06, glow: 3 });
+        break;
+      }
+      case 'ROW_CLEARED': {
+        const z = g.bayZ(e.bay);
+        const x = g.ops.geometry.centreX;
+        for (let i = 0; i < 6; i++) {
+          fx.later(i * 0.22, () => {
+            const at = { x: x + rand(-10, 6), y: rand(18, 28), z: z + rand(-9, 9) };
+            const pal = FIREWORKS[i % FIREWORKS.length];
+            fx.burst(at, { count: 110, palette: pal, speed: [9, 16], up: 0, life: [1, 1.7], size: [0.25, 0.4], gravity: 5, drag: 1.2, stretch: 0.04, glow: 3 });
+          });
+          // Rocket trails up to each burst.
+          fx.later(i * 0.22, () => fx.burst({ x: x + rand(-10, 6), y: 10, z: z + rand(-6, 6) }, { count: 14, palette: [0xffffff, 0xffd8a0], speed: [14, 22], up: 6, life: [0.4, 0.7], size: [0.1, 0.16], gravity: 2, stretch: 0.05, glow: 3 }));
+        }
+        break;
+      }
+      case 'BUMP':
+        fx.burst({ x: g.trolley, y: g.bodyBottom, z: g.gantry }, { count: 18, palette: [0xfff4c2, 0xffb020], speed: [3, 8], up: 0.5, life: [0.2, 0.45], size: [0.06, 0.12], gravity: 12, stretch: 0.05, glow: 3 });
+        break;
+      default:
+        break;
+    }
   }
 
   override update(state: CraneRenderState, input: CraneInput, wind: { x: number; z: number }, cab: Omit<CabControlsState, 'hoist' | 'trolleyX' | 'trolleyY'>, dt: number): void {
@@ -87,6 +175,51 @@ export class ArcadeScene extends BerthScene {
     this.t += dt;
     this.updateArcadeTrucks(dt);
     this.updateMarkers(state);
+    this.updateRow(state, dt);
+    this.fx.update(dt);
+  }
+
+  private updateRow(state: CraneRenderState, dt: number): void {
+    const g = this.game;
+    const pulse = 0.5 + 0.5 * Math.sin(this.t * 4);
+    // Glow on each box in the row.
+    const ids = [...g.grabbable];
+    this.rowGlows.forEach((m, i) => {
+      const c = ids[i] ? g.world.get(ids[i]) : undefined;
+      m.visible = !!c && !g.over && !g.hot.has(ids[i]) && ids[i] !== g.aim.containerId;
+      if (!c) return;
+      const d = c.instance.type.dimensions;
+      m.position.set(c.position.x, c.position.y, c.position.z);
+      m.scale.set(d.width + 0.15, d.height + 0.15, d.length + 0.15);
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.08 + 0.1 * pulse;
+    });
+    // Chevrons over the row when the crane is somewhere else.
+    const geo = g.ops.geometry;
+    const z = g.bayZ(g.activeBay);
+    const away = Math.abs(state.gantryPosition - z) > 7;
+    for (let i = 0; i < 3; i++) {
+      const c = this.rowMarker.getObjectByName(`chev${i}`)!;
+      c.visible = away && !g.over;
+      c.position.set(geo.centreX + (i - 1) * 9, 34 + Math.sin(this.t * 5 + i) * 1.2, z);
+    }
+    this.rowMarker.visible = !g.over;
+
+    // Gold sparkle rising off hot boxes, and off a hot box in the spreader.
+    this.emberClock += dt;
+    if (this.emberClock > 0.06) {
+      this.emberClock = 0;
+      for (const id of g.hot.keys()) {
+        const c = g.world.get(id);
+        if (c) this.fx.burst({ x: c.position.x, y: c.position.y + c.instance.type.dimensions.height / 2, z: c.position.z }, { count: 2, palette: [0xffc233, 0xfff1a8], speed: [1, 3], up: 3, spread: { x: 2.4, y: 0, z: 10 }, life: [0.6, 1.1], size: [0.12, 0.22], gravity: -1, drag: 1, glow: 2.5 });
+      }
+      // On a hot streak the spreader throws off embers as it moves.
+      const speed = Math.hypot(g.trolleyVelocity, g.gantryVelocity, g.hoistVelocity);
+      const level = g.scoring.level;
+      if (level >= 4 && speed > 2 && !g.over) {
+        const s = state.spreaderPosition;
+        this.fx.burst({ x: s.x, y: s.y, z: s.z }, { count: level - 2, palette: level >= 6 ? [0x7fd8ff, 0xffffff, 0xb48cff] : [0xff5a2a, 0xffb020, 0xffe08a], speed: [0.5, 2], up: 0.5, spread: { x: 2.4, y: 0.5, z: 8 }, life: [0.4, 0.8], size: [0.12, 0.24], gravity: -2, drag: 2, glow: 2.6 });
+      }
+    }
   }
 
   private updateArcadeTrucks(dt: number): void {

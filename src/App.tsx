@@ -11,10 +11,12 @@ import { WorkshopScreen, credits } from './ui/career/WorkshopScreen';
 import { CareerStatsScreen } from './ui/career/CareerStatsScreen';
 import { CareerSystem, newCareer } from './gameplay/career/CareerSystem';
 import { isResumable, SaveSystem, type ShiftRecord } from './gameplay/career/SaveSystem';
+import { DebugMenu } from './ui/debug/DebugMenu';
+import { DebugStats } from './ui/debug/DebugStats';
 import { factoryConfig } from './gameplay/career/CraneCatalogue';
 
 type Route = 'main' | 'sandbox' | 'berth' | 'arcade' | 'workshop' | 'stats';
-type Overlay = null | 'pause' | 'settings';
+type Overlay = null | 'pause' | 'settings' | 'debug';
 
 // Apply stored graphics and key bindings before any renderer or input system is created.
 const initialSettings = (): UserSettings => {
@@ -40,6 +42,8 @@ export function App() {
   const [settings, setSettings] = useState<UserSettings>(initialSettings);
   const [sceneKey, setSceneKey] = useState(0);
   const [settingsReturn, setSettingsReturn] = useState<'main' | 'pause'>('main');
+  // Where the debug menu returns to: the pause menu when opened from it, else straight back.
+  const [debugFromPause, setDebugFromPause] = useState(false);
 
   // Career and saves (spec §23.1, §25): loaded once, saved after every change.
   const saves = useMemo(() => new SaveSystem(), []);
@@ -82,16 +86,32 @@ export function App() {
 
   const inGame = route === 'sandbox' || route === 'berth' || route === 'arcade';
   const menuOpen = inGame && overlay !== null;
+  const closeDebug = () => setOverlay(debugFromPause ? 'pause' : null);
+  const debugMenu = <DebugMenu career={career} onCareerChange={(c) => { saves.save(c.state, saves.load()?.shift ?? null); refresh((n) => n + 1); }} ensureCareer={ensureCareer} onBack={closeDebug} />;
 
   useEffect(() => {
     if (!inGame) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Escape' || e.defaultPrevented) return;
-      setOverlay((o) => (o === null ? 'pause' : o === 'settings' ? 'pause' : null));
+      setOverlay((o) => (o === null ? 'pause' : o === 'settings' ? 'pause' : o === 'debug' && debugFromPause ? 'pause' : null));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [inGame]);
+  }, [inGame, debugFromPause]);
+
+  // Backtick opens or closes the debug menu from anywhere (not while typing in a field).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Backquote' || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+      setDebugFromPause(false);
+      setOverlay((o) => (o === 'debug' ? null : 'debug'));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const goMain = () => {
     setOverlay(null);
@@ -132,7 +152,9 @@ export function App() {
       {!inGame && (
         <div className="menu-root">
           <MenuBackground />
-          {overlay === 'settings' ? (
+          {overlay === 'debug' ? (
+            debugMenu
+          ) : overlay === 'settings' ? (
             settingsScreen
           ) : route === 'workshop' && career ? (
             <WorkshopScreen career={career} onChange={persist} onBack={goMain} />
@@ -197,9 +219,12 @@ export function App() {
           }}
           onSettings={() => openSettings('graphics', 'pause')}
           onControls={() => openSettings('controls', 'pause')}
+          onDebug={() => { setDebugFromPause(true); setOverlay('debug'); }}
           onMainMenu={goMain}
         />
       )}
+      {inGame && overlay === 'debug' && <div className="menu-root overlay">{debugMenu}</div>}
+      <DebugStats />
       {inGame && overlay === 'settings' && <div className="menu-root overlay">{settingsScreen}</div>}
     </>
   );

@@ -21,9 +21,9 @@ import { VesselGeometry } from '../gameplay/cargo/Vessel';
 import { CraneSimulation } from '../gameplay/simulation/CraneSimulation';
 import { getCranePreset } from '../gameplay/crane/cranePresets';
 
-const GEN1 = 'gen1-legacy-mechanical';
-const GEN2 = 'gen2-refurbished';
-const GEN3 = 'gen3-modern';
+const GEN1 = 'sts-articulated-panamax';
+const GEN2 = 'sts-raised-post-panamax';
+const GEN3 = 'sts-super-post-panamax';
 
 const read = (c: CraneConfig, path: string): number => (path.split('.').reduce<unknown>((v, k) => (v as Record<string, unknown>)[k], c) as number | undefined) ?? 0;
 

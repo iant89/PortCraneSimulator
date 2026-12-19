@@ -1,4 +1,4 @@
-import { CRANE_MODELS, getCategory, STARTING_CRANE, UPGRADE_CATEGORIES, type FittedUpgrades } from './CraneCatalogue';
+import { canonicalCraneId, CRANE_MODELS, getCategory, STARTING_CRANE, UPGRADE_CATEGORIES, type FittedUpgrades } from './CraneCatalogue';
 import { emptyStats, newCareer, type CareerState, type CareerStats, type OwnedCrane } from './CareerSystem';
 import type { CallProgress } from '../cargo/ShipOperations';
 import type { LedgerEntry, LedgerKind, LedgerTotals } from './ShiftLedger';
@@ -100,12 +100,15 @@ export const sanitizeCareer = (raw: unknown): CareerState | null => {
   const known = new Set(CRANE_MODELS.map((m) => m.craneId));
   const cranes: OwnedCrane[] = [];
   for (const c of raw.cranes) {
-    if (!isObj(c) || typeof c.craneId !== 'string' || !known.has(c.craneId) || cranes.some((x) => x.craneId === c.craneId)) continue;
-    cranes.push({ craneId: c.craneId, upgrades: sanitizeUpgrades(c.upgrades), acquiredAt: str(c.acquiredAt, fresh.createdAt) });
+    if (!isObj(c) || typeof c.craneId !== 'string') continue;
+    const craneId = canonicalCraneId(c.craneId);
+    if (!known.has(craneId) || cranes.some((x) => x.craneId === craneId)) continue;
+    cranes.push({ craneId, upgrades: sanitizeUpgrades(c.upgrades), acquiredAt: str(c.acquiredAt, fresh.createdAt) });
   }
   // The starting crane can never be lost.
   if (!cranes.some((c) => c.craneId === STARTING_CRANE)) cranes.unshift({ craneId: STARTING_CRANE, upgrades: {}, acquiredAt: fresh.createdAt });
-  const active = typeof raw.activeCraneId === 'string' && cranes.some((c) => c.craneId === raw.activeCraneId) ? raw.activeCraneId : cranes[0].craneId;
+  const activeId = typeof raw.activeCraneId === 'string' ? canonicalCraneId(raw.activeCraneId) : '';
+  const active = cranes.some((c) => c.craneId === activeId) ? activeId : cranes[0].craneId;
   return {
     version: 1,
     createdAt: str(raw.createdAt, fresh.createdAt),
@@ -114,6 +117,7 @@ export const sanitizeCareer = (raw: unknown): CareerState | null => {
     activeCraneId: active,
     cranes,
     stats: sanitizeStats(raw.stats),
+    ...(raw.cheated === true ? { cheated: true } : {}),
   };
 };
 
@@ -185,7 +189,7 @@ const sanitizeShift = (raw: unknown): ShiftRecord | null => {
   return {
     scenarioId: str(raw.scenarioId, 'short'),
     seed: Math.floor(num(raw.seed, 1, 0, 1e9)),
-    craneId: str(raw.craneId, STARTING_CRANE),
+    craneId: canonicalCraneId(str(raw.craneId, STARTING_CRANE)),
     startHour: num(raw.startHour, 8, 0, 24),
     weather: str(raw.weather, 'dynamic'),
     ...(isDifficultyId(raw.difficulty) ? { difficulty: raw.difficulty } : {}),

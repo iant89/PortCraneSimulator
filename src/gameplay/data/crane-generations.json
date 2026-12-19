@@ -1,11 +1,18 @@
 {
-  "$comment": "Initial gameplay balancing targets (spec 19.3, 32.2). SI units. Not real-world equipment specifications.",
+  "$comment": "Ship-to-shore crane types (spec 19.3, 32.2, 32.4). Generation sets the technology level (drives, anti-sway, cab); design is the boom configuration and size class. Brakes: spring-applied holding brakes on every drive (force N, setTime/releaseTime s) and a hoist emergency drum brake. SI units, gameplay balancing values; outreach and lift heights follow real crane classes but are not equipment specifications.",
   "generations": [
     {
-      "id": "gen1-legacy-mechanical",
-      "name": "Legacy Mechanical",
+      "id": "sts-articulated-panamax",
+      "name": "Articulated-Boom Panamax",
       "generation": 1,
-      "description": "Old mechanically controlled crane: slow, sluggish motors, stretchy ropes, no anti-sway.",
+      "description": "1970s articulated-boom quay crane: the outer boom folds up at a knuckle, keeping the raised crane low. Panamax outreach (13 rows), slow DC motors on contactors, shoe brakes, no anti-sway.",
+      "design": {
+        "boomConfig": "articulated",
+        "sizeClass": "panamax",
+        "rowsOutreach": 13,
+        "outreach": 37,
+        "liftHeight": 34
+      },
       "trolley": {
         "maxSpeed": 1.5,
         "maxAcceleration": 0.2,
@@ -16,8 +23,13 @@
         "motorResponseTime": 0.45,
         "speedLoopTimeConstant": 0.5,
         "brakeEngageSpeed": 0.02,
-        "travelMin": -18,
-        "travelMax": 52
+        "travelMin": -16,
+        "travelMax": 52,
+        "holdingBrake": {
+          "force": 26000,
+          "setTime": 0.35,
+          "releaseTime": 0.25
+        }
       },
       "gantry": {
         "supported": true,
@@ -31,7 +43,12 @@
         "speedLoopTimeConstant": 0.6,
         "brakeEngageSpeed": 0.02,
         "travelMin": -30,
-        "travelMax": 30
+        "travelMax": 30,
+        "holdingBrake": {
+          "force": 260000,
+          "setTime": 0.45,
+          "releaseTime": 0.35
+        }
       },
       "hoist": {
         "maxRaiseSpeedEmpty": 0.35,
@@ -43,10 +60,20 @@
         "motorResponseTime": 0.4,
         "speedLoopTimeConstant": 0.4,
         "minCableLength": 2,
-        "maxCableLength": 59,
+        "maxCableLength": 55,
         "ratedCapacity": 30000,
         "overloadTripFactor": 1.1,
-        "slackRopeLimit": 0.5
+        "slackRopeLimit": 0.5,
+        "holdingBrake": {
+          "force": 651000.0,
+          "setTime": 0.35,
+          "releaseTime": 0.3
+        },
+        "emergencyBrake": {
+          "force": 733000.0,
+          "setTime": 0.2,
+          "overspeedFactor": 1.18
+        }
       },
       "cable": {
         "axialStiffness": 200000000,
@@ -55,7 +82,7 @@
         "yawDampingRatio": 0.03
       },
       "structure": {
-        "suspensionHeight": 46,
+        "suspensionHeight": 42,
         "spreaderMass": 11500,
         "spreaderHeight": 0.7,
         "liftBelowQuay": 16
@@ -72,10 +99,17 @@
       "antiSwayLevel": 0
     },
     {
-      "id": "gen2-refurbished",
-      "name": "Refurbished",
+      "id": "sts-raised-post-panamax",
+      "name": "Raised-Boom Post-Panamax",
       "generation": 2,
-      "description": "Refurbished crane with newer drives and basic sway assistance.",
+      "description": "Classic A-frame crane whose whole boom luffs up to clear the ship. Post-Panamax outreach (18 rows), rebuilt with thyristor drives and basic sway assistance.",
+      "design": {
+        "boomConfig": "raised",
+        "sizeClass": "post-panamax",
+        "rowsOutreach": 18,
+        "outreach": 47,
+        "liftHeight": 38
+      },
       "trolley": {
         "maxSpeed": 2.5,
         "maxAcceleration": 0.45,
@@ -87,7 +121,12 @@
         "speedLoopTimeConstant": 0.4,
         "brakeEngageSpeed": 0.02,
         "travelMin": -18,
-        "travelMax": 52
+        "travelMax": 62,
+        "holdingBrake": {
+          "force": 80000,
+          "setTime": 0.3,
+          "releaseTime": 0.22
+        }
       },
       "gantry": {
         "supported": true,
@@ -101,7 +140,12 @@
         "speedLoopTimeConstant": 0.5,
         "brakeEngageSpeed": 0.02,
         "travelMin": -30,
-        "travelMax": 30
+        "travelMax": 30,
+        "holdingBrake": {
+          "force": 360000,
+          "setTime": 0.4,
+          "releaseTime": 0.3
+        }
       },
       "hoist": {
         "maxRaiseSpeedEmpty": 0.65,
@@ -113,10 +157,20 @@
         "motorResponseTime": 0.3,
         "speedLoopTimeConstant": 0.35,
         "minCableLength": 2,
-        "maxCableLength": 59,
+        "maxCableLength": 57,
         "ratedCapacity": 40000,
         "overloadTripFactor": 1.1,
-        "slackRopeLimit": 0.5
+        "slackRopeLimit": 0.5,
+        "holdingBrake": {
+          "force": 851000.0,
+          "setTime": 0.3,
+          "releaseTime": 0.25
+        },
+        "emergencyBrake": {
+          "force": 951000.0,
+          "setTime": 0.18,
+          "overspeedFactor": 1.16
+        }
       },
       "cable": {
         "axialStiffness": 260000000,
@@ -125,7 +179,7 @@
         "yawDampingRatio": 0.035
       },
       "structure": {
-        "suspensionHeight": 46,
+        "suspensionHeight": 44,
         "spreaderMass": 11000,
         "spreaderHeight": 0.7,
         "liftBelowQuay": 16
@@ -142,10 +196,17 @@
       "antiSwayLevel": 1
     },
     {
-      "id": "gen3-modern",
-      "name": "Modern",
+      "id": "sts-super-post-panamax",
+      "name": "Super Post-Panamax",
       "generation": 3,
-      "description": "Modern electronically controlled crane with automatic anti-sway.",
+      "description": "Welded box-girder raised-boom crane for 22-row ships, with AC drives, a crane management terminal and automatic anti-sway.",
+      "design": {
+        "boomConfig": "raised",
+        "sizeClass": "super-post-panamax",
+        "rowsOutreach": 22,
+        "outreach": 61,
+        "liftHeight": 42
+      },
       "trolley": {
         "maxSpeed": 4,
         "maxAcceleration": 0.8,
@@ -157,7 +218,12 @@
         "speedLoopTimeConstant": 0.28,
         "brakeEngageSpeed": 0.02,
         "travelMin": -18,
-        "travelMax": 52
+        "travelMax": 76,
+        "holdingBrake": {
+          "force": 120000,
+          "setTime": 0.25,
+          "releaseTime": 0.18
+        }
       },
       "gantry": {
         "supported": true,
@@ -171,7 +237,12 @@
         "speedLoopTimeConstant": 0.4,
         "brakeEngageSpeed": 0.02,
         "travelMin": -30,
-        "travelMax": 30
+        "travelMax": 30,
+        "holdingBrake": {
+          "force": 480000,
+          "setTime": 0.35,
+          "releaseTime": 0.25
+        }
       },
       "hoist": {
         "maxRaiseSpeedEmpty": 1,
@@ -186,7 +257,17 @@
         "maxCableLength": 59,
         "ratedCapacity": 50000,
         "overloadTripFactor": 1.1,
-        "slackRopeLimit": 0.5
+        "slackRopeLimit": 0.5,
+        "holdingBrake": {
+          "force": 1068000.0,
+          "setTime": 0.25,
+          "releaseTime": 0.2
+        },
+        "emergencyBrake": {
+          "force": 1187000.0,
+          "setTime": 0.15,
+          "overspeedFactor": 1.15
+        }
       },
       "cable": {
         "axialStiffness": 320000000,
@@ -213,10 +294,17 @@
       "antiSwayLevel": 2
     },
     {
-      "id": "gen4-advanced",
-      "name": "Advanced",
+      "id": "sts-megamax-24",
+      "name": "Megamax 24-Row",
       "generation": 4,
-      "description": "Advanced crane with predictive load control and wind compensation.",
+      "description": "Megamax crane for 24-row ultra-large ships: taller, longer boom, predictive load control with wind compensation, CCTV and a panoramic cab.",
+      "design": {
+        "boomConfig": "raised",
+        "sizeClass": "megamax",
+        "rowsOutreach": 24,
+        "outreach": 70,
+        "liftHeight": 49
+      },
       "trolley": {
         "maxSpeed": 4.5,
         "maxAcceleration": 1,
@@ -227,8 +315,13 @@
         "motorResponseTime": 0.12,
         "speedLoopTimeConstant": 0.22,
         "brakeEngageSpeed": 0.02,
-        "travelMin": -18,
-        "travelMax": 52
+        "travelMin": -20,
+        "travelMax": 85,
+        "holdingBrake": {
+          "force": 150000,
+          "setTime": 0.2,
+          "releaseTime": 0.15
+        }
       },
       "gantry": {
         "supported": true,
@@ -242,7 +335,12 @@
         "speedLoopTimeConstant": 0.35,
         "brakeEngageSpeed": 0.02,
         "travelMin": -30,
-        "travelMax": 30
+        "travelMax": 30,
+        "holdingBrake": {
+          "force": 560000,
+          "setTime": 0.3,
+          "releaseTime": 0.22
+        }
       },
       "hoist": {
         "maxRaiseSpeedEmpty": 1.3,
@@ -254,10 +352,20 @@
         "motorResponseTime": 0.15,
         "speedLoopTimeConstant": 0.25,
         "minCableLength": 2,
-        "maxCableLength": 59,
+        "maxCableLength": 63,
         "ratedCapacity": 61000,
         "overloadTripFactor": 1.1,
-        "slackRopeLimit": 0.5
+        "slackRopeLimit": 0.5,
+        "holdingBrake": {
+          "force": 1333000.0,
+          "setTime": 0.2,
+          "releaseTime": 0.18
+        },
+        "emergencyBrake": {
+          "force": 1473000.0,
+          "setTime": 0.12,
+          "overspeedFactor": 1.15
+        }
       },
       "cable": {
         "axialStiffness": 380000000,
@@ -266,7 +374,7 @@
         "yawDampingRatio": 0.045
       },
       "structure": {
-        "suspensionHeight": 46,
+        "suspensionHeight": 50,
         "spreaderMass": 10500,
         "spreaderHeight": 0.7,
         "liftBelowQuay": 16
@@ -284,10 +392,17 @@
       "antiSwayLevel": 3
     },
     {
-      "id": "gen5-premium",
-      "name": "Premium",
+      "id": "sts-megamax-26",
+      "name": "Megamax 26-Row",
       "generation": 5,
-      "description": "Premium crane with precision positioning and minimal residual sway.",
+      "description": "The largest Megamax class, built for 26-row ships: the tallest lift, the longest outreach, precision positioning and the fastest drives on the berth.",
+      "design": {
+        "boomConfig": "raised",
+        "sizeClass": "megamax",
+        "rowsOutreach": 26,
+        "outreach": 75,
+        "liftHeight": 52
+      },
       "trolley": {
         "maxSpeed": 5,
         "maxAcceleration": 1.2,
@@ -298,8 +413,13 @@
         "motorResponseTime": 0.08,
         "speedLoopTimeConstant": 0.18,
         "brakeEngageSpeed": 0.02,
-        "travelMin": -18,
-        "travelMax": 52
+        "travelMin": -22,
+        "travelMax": 90,
+        "holdingBrake": {
+          "force": 180000,
+          "setTime": 0.18,
+          "releaseTime": 0.12
+        }
       },
       "gantry": {
         "supported": true,
@@ -313,7 +433,12 @@
         "speedLoopTimeConstant": 0.3,
         "brakeEngageSpeed": 0.02,
         "travelMin": -30,
-        "travelMax": 30
+        "travelMax": 30,
+        "holdingBrake": {
+          "force": 640000,
+          "setTime": 0.25,
+          "releaseTime": 0.2
+        }
       },
       "hoist": {
         "maxRaiseSpeedEmpty": 1.5,
@@ -325,10 +450,20 @@
         "motorResponseTime": 0.1,
         "speedLoopTimeConstant": 0.2,
         "minCableLength": 2,
-        "maxCableLength": 59,
+        "maxCableLength": 66,
         "ratedCapacity": 65000,
         "overloadTripFactor": 1.1,
-        "slackRopeLimit": 0.5
+        "slackRopeLimit": 0.5,
+        "holdingBrake": {
+          "force": 1472000.0,
+          "setTime": 0.18,
+          "releaseTime": 0.15
+        },
+        "emergencyBrake": {
+          "force": 1619000.0,
+          "setTime": 0.1,
+          "overspeedFactor": 1.15
+        }
       },
       "cable": {
         "axialStiffness": 450000000,
@@ -337,7 +472,7 @@
         "yawDampingRatio": 0.05
       },
       "structure": {
-        "suspensionHeight": 46,
+        "suspensionHeight": 53,
         "spreaderMass": 10000,
         "spreaderHeight": 0.7,
         "liftBelowQuay": 16

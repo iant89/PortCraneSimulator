@@ -15,6 +15,8 @@ export interface ControlSettings {
   haptics: boolean;
   /** Direction labels on the on-screen joysticks. */
   touchHints: boolean;
+  /** Short camera cuts to events such as a truck pulling out (input is blocked while one plays). */
+  cutscenes: boolean;
 }
 
 export const DEFAULT_CONTROLS: ControlSettings = {
@@ -25,6 +27,7 @@ export const DEFAULT_CONTROLS: ControlSettings = {
   invertLook: false,
   haptics: true,
   touchHints: true,
+  cutscenes: true,
 };
 
 const range = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(Math.max(v, lo), hi) : d);
@@ -41,6 +44,7 @@ export const sanitizeControls = (raw: unknown): ControlSettings => {
     invertLook: typeof r.invertLook === 'boolean' ? r.invertLook : d.invertLook,
     haptics: typeof r.haptics === 'boolean' ? r.haptics : d.haptics,
     touchHints: typeof r.touchHints === 'boolean' ? r.touchHints : d.touchHints,
+    cutscenes: typeof r.cutscenes === 'boolean' ? r.cutscenes : d.cutscenes,
   };
 };
 

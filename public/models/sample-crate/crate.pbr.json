@@ -1,0 +1,14 @@
+{
+  "normalConvention": "opengl",
+  "materials": {
+    "M_Steel": {
+      "baseColor": "Steel_BaseColor.png",
+      "normal": "Steel_Normal.png",
+      "orm": "Steel_ORM.png"
+    },
+    "Placard": {
+      "baseColor": "Placard_BaseColor.png",
+      "emissive": "Placard_Emissive.png"
+    }
+  }
+}

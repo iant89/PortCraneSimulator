@@ -546,6 +546,35 @@ export class SoundSystem {
     this.burst(ctx, p, t + 0.95, { type: 'bandpass', freq: 900, q: 1.5, peak: 0.12 * near, decay: 0.25 });
   }
 
+  /** One blast of a truck's air horn: faint from the cab, louder the closer the truck is. */
+  truckHonk(distance: number, pan = 0): void {
+    const near = 1 / (1 + (distance / 45) ** 2);
+    this.caption('Truck horn', 'ambience');
+    const ctx = this.ready();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const g = ctx.createGain();
+    const peak = Math.max(0.015, 0.22 * near);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.04);
+    g.gain.setValueAtTime(peak, t + 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1400;
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    lp.connect(g).connect(p).connect(this.bus!.ambience);
+    for (const f of [196, 247]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.connect(lp);
+      o.start(t);
+      o.stop(t + 0.55);
+    }
+  }
+
   /**
    * Radio squelch: the click and short noise tail of a handheld keying up,
    * ahead of a crew, truck or CMS call (spec §22 ground crew radio).

@@ -2939,6 +2939,33 @@ button {
   }
 }
 
+/* Debug ----------------------------------------------------------------- */
+.debug-stats {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 6px);
+  left: calc(env(safe-area-inset-left) + 6px);
+  z-index: 30;
+  padding: 4px 8px;
+  font: 11px/1.4 ui-monospace, monospace;
+  color: #cfe8cf;
+  background: rgba(6, 8, 11, 0.72);
+  border: 1px solid var(--panel-edge);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.row input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  color: inherit;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--panel-edge);
+  border-radius: 4px;
+}
+.chip:disabled {
+  opacity: 0.4;
+}
+
 /* ---------------------------------------------------------------------------
    Arcade Rush
    --------------------------------------------------------------------------- */

@@ -5,6 +5,30 @@
  * changed in data (src/gameplay/data/crane-generations.json) or live in the
  * sandbox without touching physics code. All values are SI units.
  */
+/**
+ * Spring-applied, electrically released holding brake (fail-safe: it grips
+ * whenever power is off). It holds a stopped drive, grips the moving drive on
+ * an emergency stop, and slips if something pulls harder than it can hold.
+ */
+export interface HoldingBrakeConfig {
+  /** Friction force the brake can hold, at the carriage or the rope, N. */
+  force: number;
+  /** Delay from de-energising to full grip, s. */
+  setTime: number;
+  /** Delay from energising to fully open, s. The drive holds the load meanwhile. */
+  releaseTime: number;
+}
+
+/** Hoist emergency (drum) brake: a caliper on the rope drum itself. */
+export interface EmergencyBrakeConfig {
+  /** Friction force at the rope, N. */
+  force: number;
+  /** Delay from trip to full grip, s. */
+  setTime: number;
+  /** Trips when rope speed exceeds the drive's top speed by this factor. */
+  overspeedFactor: number;
+}
+
 export interface LinearDriveConfig {
   /** Maximum carriage speed, m/s. */
   maxSpeed: number;
@@ -30,6 +54,8 @@ export interface LinearDriveConfig {
   speedLoopTimeConstant: number;
   /** Speed below which the holding brake sets when the command is neutral, m/s. */
   brakeEngageSpeed: number;
+  /** Holding brakes on the drive motors; defaults from the motor rating when absent. */
+  holdingBrake?: HoldingBrakeConfig;
   /** Travel limits, m. */
   travelMin: number;
   travelMax: number;
@@ -64,6 +90,10 @@ export interface HoistConfig {
   overloadTripFactor: number;
   /** Slack-rope protection stops lowering when this much rope is slack, m. */
   slackRopeLimit: number;
+  /** Motor-shaft holding brakes; defaults from the rated load when absent. */
+  holdingBrake?: HoldingBrakeConfig;
+  /** Drum emergency brake; defaults from the rated load when absent. */
+  emergencyBrake?: EmergencyBrakeConfig;
 }
 
 export interface CableConfig {
@@ -134,11 +164,32 @@ export interface CraneAppearance {
   cab: 'classic' | 'modern' | 'panoramic';
 }
 
+/** Ship-to-shore crane size classes, by the ship width (rows across) they can reach. */
+export type StsSizeClass = 'panamax' | 'post-panamax' | 'super-post-panamax' | 'megamax';
+
+/**
+ * How the crane is built: boom configuration and size class.
+ * articulated: the outer boom hinges up at a knuckle above the waterside legs
+ * (a low raised height); raised: the whole boom luffs up about the A-frame.
+ */
+export interface CraneDesign {
+  boomConfig: 'articulated' | 'raised';
+  sizeClass: StsSizeClass;
+  /** Container rows across a ship the trolley can reach. */
+  rowsOutreach: number;
+  /** Outreach past the waterside rail, m (nominal). */
+  outreach: number;
+  /** Lift height above the rail, m (nominal). */
+  liftHeight: number;
+}
+
 export interface CraneConfig {
   id: string;
   name: string;
   generation: number;
   description: string;
+  /** Boom configuration and size class; defaults from the generation when absent. */
+  design?: CraneDesign;
   trolley: LinearDriveConfig;
   gantry: GantryConfig;
   hoist: HoistConfig;
@@ -173,7 +224,35 @@ const DEFAULT_LOOKS: CraneAppearance[] = [
 
 const genIndex = (c: CraneConfig) => Math.min(4, Math.max(0, Math.round(c.generation) - 1));
 
+const DEFAULT_DESIGNS: CraneDesign[] = [
+  { boomConfig: 'articulated', sizeClass: 'panamax', rowsOutreach: 13, outreach: 37, liftHeight: 34 },
+  { boomConfig: 'raised', sizeClass: 'post-panamax', rowsOutreach: 18, outreach: 47, liftHeight: 38 },
+  { boomConfig: 'raised', sizeClass: 'super-post-panamax', rowsOutreach: 22, outreach: 61, liftHeight: 42 },
+  { boomConfig: 'raised', sizeClass: 'megamax', rowsOutreach: 24, outreach: 70, liftHeight: 49 },
+  { boomConfig: 'raised', sizeClass: 'megamax', rowsOutreach: 26, outreach: 75, liftHeight: 52 },
+];
+
+export const SIZE_CLASS_NAMES: Record<StsSizeClass, string> = {
+  panamax: 'Panamax',
+  'post-panamax': 'Post-Panamax',
+  'super-post-panamax': 'Super Post-Panamax',
+  megamax: 'Megamax',
+};
+
 export const cabOf = (c: CraneConfig): CabConfig => c.cab ?? DEFAULT_CABS[genIndex(c)];
+export const designOf = (c: CraneConfig): CraneDesign => c.design ?? DEFAULT_DESIGNS[genIndex(c)];
+
+/** The drive's holding brake (every crane has one; older configs get one sized from the motors). */
+export const holdingBrakeOf = (d: LinearDriveConfig): HoldingBrakeConfig =>
+  d.holdingBrake ?? { force: Math.max(1.5 * d.motorMaxForce, d.mass * d.emergencyBraking * 1.1), setTime: 0.25, releaseTime: 0.2 };
+
+const ratedWeight = (h: HoistConfig, spreaderMass: number) => (h.ratedCapacity + spreaderMass) * 9.81;
+/** The hoist's motor-shaft holding brake (rated about 1.6× the rated load by default). */
+export const hoistHoldingBrakeOf = (h: HoistConfig, spreaderMass: number): HoldingBrakeConfig =>
+  h.holdingBrake ?? { force: 1.6 * ratedWeight(h, spreaderMass), setTime: 0.3, releaseTime: 0.25 };
+/** The hoist's emergency drum brake. */
+export const hoistEmergencyBrakeOf = (h: HoistConfig, spreaderMass: number): EmergencyBrakeConfig =>
+  h.emergencyBrake ?? { force: 1.8 * ratedWeight(h, spreaderMass), setTime: 0.18, overspeedFactor: 1.15 };
 export const appearanceOf = (c: CraneConfig): CraneAppearance => c.appearance ?? DEFAULT_LOOKS[genIndex(c)];
 
 const isPositive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -202,6 +281,12 @@ export const validateCraneConfig = (config: CraneConfig): string[] => {
     need(isNonNegative(d.brakeEngageSpeed), `${name}.brakeEngageSpeed must be >= 0`);
     need(d.travelMax > d.travelMin, `${name}.travelMax must exceed travelMin`);
     need(d.emergencyBraking >= d.maxBraking, `${name}.emergencyBraking must be >= maxBraking`);
+    if (d.holdingBrake) checkBrake(`${name}.holdingBrake`, d.holdingBrake);
+  };
+  const checkBrake = (name: string, b: { force: number; setTime: number; releaseTime?: number }) => {
+    need(isPositive(b.force), `${name}.force must be > 0`);
+    need(isNonNegative(b.setTime), `${name}.setTime must be >= 0`);
+    if (b.releaseTime !== undefined) need(isNonNegative(b.releaseTime), `${name}.releaseTime must be >= 0`);
   };
 
   checkDrive('trolley', config.trolley);
@@ -225,6 +310,14 @@ export const validateCraneConfig = (config: CraneConfig): string[] => {
     need(isPositive(h[key]), `hoist.${key} must be > 0`);
   }
   need(h.ratedLoadSpeedFactor <= 1, 'hoist.ratedLoadSpeedFactor must be <= 1');
+  if (h.holdingBrake) checkBrake('hoist.holdingBrake', h.holdingBrake);
+  if (h.emergencyBrake) {
+    checkBrake('hoist.emergencyBrake', h.emergencyBrake);
+    need(h.emergencyBrake.overspeedFactor > 1, 'hoist.emergencyBrake.overspeedFactor must be > 1');
+  }
+  // Brakes must hold the rated load (spec §32.4: no upgrade outruns the brakes).
+  const sm = config.structure.spreaderMass;
+  need(hoistHoldingBrakeOf(h, sm).force >= ratedWeight(h, sm) * 1.25, 'hoist.holdingBrake.force must hold 1.25× the rated load');
   need(h.maxCableLength > h.minCableLength, 'hoist.maxCableLength must exceed minCableLength');
   need(
     h.maxCableLength < config.structure.suspensionHeight + config.structure.liftBelowQuay,

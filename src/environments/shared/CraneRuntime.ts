@@ -5,9 +5,11 @@ import { PHYSICS_FREQUENCY } from '../../engine/simulation/constants';
 import { interpolateCraneRenderState, type CraneRenderState, type CraneSimulation, type CraneSimulationState } from '../../gameplay/simulation/CraneSimulation';
 import type { AntiSwayLevel, CraneConfig } from '../../gameplay/crane/CraneConfig';
 import type { WindSettings } from '../../gameplay/environment/WindSystem';
+import { NEUTRAL_INPUT } from '../../gameplay/input/CraneInput';
 import { GamepadSource, InputSystem, KeyboardSource, VirtualJoystickSource } from '../../gameplay/input/InputSystem';
 import type { CameraMode, CraneScene } from './CraneScene';
 import type { WebGPURenderer } from 'three/webgpu';
+import { debugBridge, liveDebug } from '../../engine/debug/debugSettings';
 import { SoundSystem } from '../../engine/audio/SoundSystem';
 import { REFUSAL_TEXT, type SpreaderEvent } from '../../gameplay/spreader/SpreaderSystem';
 import type { LampId } from './OperatorCab';
@@ -130,6 +132,8 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   private nextVariableInterval = 16;
   private stallUntil = 0;
   private disposed = false;
+  /** A camera cut scene in progress: its camera replaces the normal view and input is blocked. */
+  protected cut: { camera: THREE.PerspectiveCamera } | null = null;
   private hiddenPause = false;
   private userPaused = false;
   private readonly listeners = new Set<(t: TelemetrySnapshot) => void>();
@@ -205,6 +209,8 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     };
     this.input.addSource(this.keyboard);
     this.input.addSource(this.joysticks);
+    debugBridge.active = this;
+    if (liveDebug.value.exposeRuntime) (window as unknown as { __pcs: unknown }).__pcs = this;
     const pad = new GamepadSource();
     pad.onButton = (b) => {
       if (b === 'lock') this.requestLock();
@@ -212,7 +218,11 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       if (b === 'estop') this.toggleEmergencyStop();
     };
     this.input.addSource(pad);
-    this.sim.setInputProvider(() => this.input.sample());
+    this.sim.setInputProvider(() => {
+      const s = this.input.sample();
+      // A camera cut scene is playing: the controls are locked.
+      return this.cut ? { ...NEUTRAL_INPUT, emergencyStop: s.emergencyStop } : s;
+    });
     this.scene.attachEnvironment(this.sim.environment);
     this.cleanup.push(
       liveControls.subscribe((c) => (this.joysticks.deadZone = c.touchDeadZone)),
@@ -337,7 +347,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.lastFrameTime = now;
     this.lastPresented = now;
 
-    const result = this.runner.frame(deltaMs / 1000);
+    const result = this.runner.frame((deltaMs / 1000) * liveDebug.value.timeScale);
     this.renderState = result.renderState;
     if (result.clamped) this.stats.clampedFrames++;
     // Time-weighted (half a second), so slow frame rates read true quickly.
@@ -364,7 +374,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.scene.setLasers(this.operator.lasers ? this.laserFrame() : null);
     this.scene.update(this.renderState, state.input, state.wind.velocityAtLoad, { lamps: this.operator.lamps }, deltaMs / 1000);
     this.handleEnvironmentEvents(this.sim.environment.drainEvents());
-    const camera = this.scene.cameras[this.cameraMode];
+    const camera = this.cut?.camera ?? this.scene.cameras[this.cameraMode];
     this.scene.updateEnvironment(camera, state.wind.velocityAtLoad, deltaMs / 1000);
     const env = this.sim.environment.state;
     const silent = this.userPaused || this.hiddenPause;
@@ -392,7 +402,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.renderer.toneMappingExposure = 1 + 0.3 * darkness;
     if (output.graphics.reflections) this.scene.envView?.updateReflections(this.renderer, deltaMs / 1000);
     else this.scene.envView?.clearReflections();
-    output.render(this.scene.cameras[this.cameraMode]);
+    output.render(camera);
     output.presented(now, deltaMs);
     const cpu = performance.now() - cpuStart;
     this.cpuEma += (cpu - this.cpuEma) * 0.05;
@@ -711,6 +721,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   }
 
   dispose(): void {
+    if (debugBridge.active === this) debugBridge.active = null;
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.keyboard.dispose();

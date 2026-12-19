@@ -37,6 +37,7 @@ export function CareerStatsScreen({ career, saves, onNewCareer, onImported, onBa
         ['Damage costs', credits(s.damageCosts), `${s.damagedContainers} damaged · ${s.collisions} contacts`],
         ['Fines', credits(s.fines), `${s.overloads} overload trip${s.overloads === 1 ? '' : 's'}`],
         ['Safety violations', String(s.safetyViolations)],
+        ...(career?.state.cheated ? ([['Cheats used', 'Yes', 'Developer cheats were applied']] as Array<[string, string, string?]>) : []),
         ['Operating hours', hours(s.operatingSeconds)],
         ['Handling accuracy', acc === null ? '—' : `${Math.round(acc * 100)} %`, s.measuredMoves ? `avg ${((s.landingErrorSum / s.measuredMoves) * 100).toFixed(1)} cm off target` : 'no moves yet'],
         ['Best pace', s.bestMovesPerHour ? `${s.bestMovesPerHour.toFixed(1)} moves/h` : '—'],

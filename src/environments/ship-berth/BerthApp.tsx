@@ -70,7 +70,9 @@ export function BerthApp(props: BerthAppProps) {
       return { scenario, craneId: career.state.activeCraneId, conditions: { startHour: props.resume.startHour, weather: props.resume.weather as ShiftConditions['weather'] } };
     }
     if (!quick) return null;
-    const preset = CRANE_PRESETS.find((c) => c.id.startsWith(params.get('crane') ?? '__')) ?? CRANE_PRESETS[2];
+    // ?crane=sts-megamax (id prefix) or ?crane=gen4 (generation).
+    const wanted = params.get('crane') ?? '__';
+    const preset = CRANE_PRESETS.find((c) => c.id.startsWith(wanted) || `gen${c.generation}` === wanted) ?? CRANE_PRESETS[2];
     return { scenario: quick, craneId: career ? career.state.activeCraneId : preset.id, conditions: { ...DEFAULT_CONDITIONS, ...conditionsFromUrl() } };
   });
   if (!setup) return <BerthSetup career={career} onStart={(scenario, craneId, conditions) => setSetup({ scenario, craneId, conditions })} onBack={props.onExit} />;

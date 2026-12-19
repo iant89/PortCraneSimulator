@@ -3,6 +3,7 @@ import type { OperationsRecord } from '../cargo/ShipOperations';
 import {
   buildCraneConfig,
   CRANE_MODELS,
+  UPGRADES,
   getCategory,
   getModel,
   STARTING_BALANCE,
@@ -67,6 +68,8 @@ export interface CareerState {
   activeCraneId: string;
   cranes: OwnedCrane[];
   stats: CareerStats;
+  /** Set once any developer cheat has been used on this career. */
+  cheated?: boolean;
 }
 
 export const emptyStats = (): CareerStats => ({
@@ -202,6 +205,51 @@ export class CareerSystem {
     this.state.stats.spent += r.price;
     this.changed();
     return r;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Developer cheats (debug menu). They never touch the earnings or spending
+  // stats, and the career is flagged so a saved game shows it was cheated.
+  // ---------------------------------------------------------------------------
+
+  /** Add (or take away, if negative) credits. */
+  cheatAddMoney(amount: number): void {
+    this.state.balance = Math.round(this.state.balance + amount);
+    this.state.cheated = true;
+    this.changed();
+  }
+
+  setBalance(amount: number): void {
+    this.state.balance = Math.round(amount);
+    this.state.cheated = true;
+    this.changed();
+  }
+
+  /** Own every crane model (the active crane is unchanged). */
+  cheatUnlockCranes(): void {
+    for (const m of CRANE_MODELS) {
+      if (!this.owned(m.craneId)) this.state.cranes.push({ craneId: m.craneId, upgrades: {}, acquiredAt: new Date().toISOString() });
+    }
+    this.state.cheated = true;
+    this.changed();
+  }
+
+  /** Fit the top tier of every upgrade category (bypasses prices and ordering, not the model's limits). */
+  cheatMaxUpgrades(craneId = this.state.activeCraneId): void {
+    const owned = this.owned(craneId);
+    if (!owned) return;
+    for (const c of UPGRADES) owned.upgrades[c.id] = c.tiers.length;
+    this.state.cheated = true;
+    this.changed();
+  }
+
+  /** Remove every fitted upgrade from a crane. */
+  cheatClearUpgrades(craneId = this.state.activeCraneId): void {
+    const owned = this.owned(craneId);
+    if (!owned) return;
+    owned.upgrades = {};
+    this.state.cheated = true;
+    this.changed();
   }
 
   // ---------------------------------------------------------------------------

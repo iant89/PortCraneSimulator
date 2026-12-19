@@ -1,3 +1,5 @@
+import * as THREE from 'three/webgpu';
+import { liveControls } from '../../gameplay/input/controlSettings';
 import { CraneSimulation, type CraneSimulationState } from '../../gameplay/simulation/CraneSimulation';
 import { cloneCraneConfig, type CraneConfig } from '../../gameplay/crane/CraneConfig';
 import { generatePortCall, getVesselClass } from '../../gameplay/cargo/CargoGenerator';
@@ -118,6 +120,12 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
   private yardTime = NaN;
   /** Trucks seen moving last frame (an air-brake hiss plays when one comes to a stop). */
   private readonly truckMoving = new Map<string, boolean>();
+  /** Horn blasts already played per truck. */
+  private readonly honksHeard = new Map<string, number>();
+  /** Truck being shown in the departure cut scene. */
+  private cutTruck: { id: string; time: number } | null = null;
+  private readonly cutCamera = new THREE.PerspectiveCamera(45, 16 / 9, 0.5, 2500);
+  private readonly cutLook = new THREE.Vector3();
 
   constructor(craneConfig: CraneConfig, readonly scenario: BerthScenario, conditions: ShiftConditions = DEFAULT_CONDITIONS, careerShift: CareerShift | null = null) {
     const vessel = getVesselClass(scenario.vesselClassId);
@@ -157,7 +165,7 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
   }
 
   /** Keep a container in view on the cab displays when nothing is under the spreader. */
-  protected override onFrame(): void {
+  protected override onFrame(dt = 0): void {
     // The yard runs on simulation time: it pauses with the game.
     const t = this.sim.state.time;
     if (!Number.isNaN(this.yardTime)) this.yard.step(Math.min(t - this.yardTime, 0.5));
@@ -194,11 +202,41 @@ export class BerthRuntime extends CraneRuntime<BerthScene> {
       this.silent,
     );
     for (const t of trucks) {
+      const heard = this.honksHeard.get(t.id) ?? 0;
+      if (t.honkCount > heard) {
+        this.honksHeard.set(t.id, t.honkCount);
+        if (!this.silent) this.sound.truckHonk(Math.hypot(t.x - cabX, cabY, t.z - cabZ), panOf(t.x, t.z));
+        if (!this.cutTruck && !this.cut && this.cameraMode !== 'cab' && liveControls.value.cutscenes && t.honkCount === 1) {
+          this.cutTruck = { id: t.id, time: 0 };
+          this.cutLook.set(t.x, 2, t.z);
+          this.cutCamera.position.set(t.x - 20, 7, t.z + 14);
+          this.cutCamera.aspect = cam.aspect;
+          this.cutCamera.updateProjectionMatrix();
+          this.cut = { camera: this.cutCamera };
+        }
+      }
       const moving = Math.abs(t.speed) > 0.3;
       if (this.truckMoving.get(t.id) && !moving && !this.silent) this.sound.airBrake(Math.hypot(t.x - cabX, cabY, t.z - cabZ), panOf(t.x, t.z));
       this.truckMoving.set(t.id, moving);
     }
+    this.stepCut(trucks, dt);
     if (this.truckMoving.size > trucks.length) for (const id of this.truckMoving.keys()) if (!trucks.some((t) => t.id === id)) this.truckMoving.delete(id);
+  }
+
+  /** Departure cut scene: watch the truck honk and pull out, then hand the controls back. */
+  private stepCut(trucks: ReturnType<ShipOperations['trucks']['active']>, dt: number): void {
+    const c = this.cutTruck;
+    if (!c) return;
+    c.time += dt;
+    const t = trucks.find((x) => x.id === c.id);
+    const target = t ? { x: t.x, z: t.z } : null;
+    if (!t || !target || c.time > 9 || liveControls.value.cutscenes === false) {
+      this.cutTruck = null;
+      this.cut = null;
+      return;
+    }
+    this.cutLook.lerp(new THREE.Vector3(target.x, 2, target.z), 0.12);
+    this.cutCamera.lookAt(this.cutLook);
   }
 
   /** Ghost on the chassis of the truck waiting for the box in the spreader. */

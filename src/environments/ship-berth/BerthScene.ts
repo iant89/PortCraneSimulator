@@ -37,6 +37,13 @@ export class BerthScene extends CraneScene {
   private readonly hatchPanels: Array<[THREE.Group, THREE.Group]> = [];
   private readonly crewFigures = new Map<string, CrewFigure>();
   private readonly truckFigures = new Map<string, TruckFigure>();
+  /** The camera follows what is being lifted, or the spreader itself, never the next job's box. */
+  override focusPoint(state: CraneRenderState): THREE.Vector3 {
+    const p = state.attachedContainerId ? state.containerPosition : state.spreaderPosition;
+    return this.focusAt.set(p.x, p.y + (state.attachedContainerId ? 6 : 0), p.z);
+  }
+  private readonly focusAt = new THREE.Vector3();
+
   /** Instance slots of each resting container, for moving boxes on trucks without a full resync. */
   private readonly slots = new Map<string, Array<[THREE.InstancedMesh, number]>>();
   private readonly gear: LashingGear;

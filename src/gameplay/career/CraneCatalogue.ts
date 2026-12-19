@@ -1,5 +1,5 @@
 import data from '../data/career.json';
-import { cabOf, validateCraneConfig, type AntiSwayLevel, type CraneConfig } from '../crane/CraneConfig';
+import { cabOf, designOf, holdingBrakeOf, hoistEmergencyBrakeOf, hoistHoldingBrakeOf, SIZE_CLASS_NAMES, validateCraneConfig, type AntiSwayLevel, type CraneConfig } from '../crane/CraneConfig';
 import { getCranePreset } from '../crane/cranePresets';
 
 /**
@@ -65,6 +65,18 @@ export const STARTING_CRANE = catalogue.startingCrane;
 export const STARTING_BALANCE = catalogue.startingBalance;
 export const CRANE_MODELS: readonly CraneModel[] = catalogue.models;
 export const UPGRADES: readonly UpgradeCategory[] = catalogue.upgrades;
+
+/** Crane ids used before the STS crane types replaced the generic generations (old saves). */
+export const LEGACY_CRANE_IDS: Readonly<Record<string, string>> = {
+  'gen1-legacy-mechanical': 'sts-articulated-panamax',
+  'gen2-refurbished': 'sts-raised-post-panamax',
+  'gen3-modern': 'sts-super-post-panamax',
+  'gen4-advanced': 'sts-megamax-24',
+  'gen5-premium': 'sts-megamax-26',
+};
+
+/** The current id for a stored crane id (old saves name cranes by their former ids). */
+export const canonicalCraneId = (craneId: string): string => LEGACY_CRANE_IDS[craneId] ?? craneId;
 
 export const getModel = (craneId: string): CraneModel => {
   const m = CRANE_MODELS.find((x) => x.craneId === craneId);
@@ -181,11 +193,20 @@ const INSTRUMENT_NAMES = ['Analogue gauges', 'Digital readouts', 'CMS terminal',
 
 export const craneStats = (c: CraneConfig): CraneStat[] => {
   const cab = cabOf(c);
+  const design = designOf(c);
+  const sm = c.structure.spreaderMass;
+  const ratedWeight = (c.hoist.ratedCapacity + sm) * 9.81;
+  const round2 = (v: number) => Math.round(v * 100) / 100;
   return [
+    { id: 'type', label: 'Type', value: `${SIZE_CLASS_NAMES[design.sizeClass]} · ${design.boomConfig === 'articulated' ? 'articulated boom' : 'raised boom'}`, unit: '', better: 'none' },
+    { id: 'outreach', label: 'Outreach', value: `${design.rowsOutreach} rows · ${design.outreach} m`, unit: '', better: 'none' },
+    { id: 'liftHeight', label: 'Lift height above rail', value: design.liftHeight, unit: 'm', better: 'higher' },
     { id: 'trolleySpeed', label: 'Trolley speed', value: c.trolley.maxSpeed, unit: 'm/s', better: 'higher' },
     { id: 'trolleyAccel', label: 'Trolley acceleration', value: c.trolley.maxAcceleration, unit: 'm/s²', better: 'higher' },
     { id: 'trolleyResponse', label: 'Drive response', value: c.trolley.motorResponseTime, unit: 's', better: 'lower' },
     { id: 'trolleyBraking', label: 'Trolley braking', value: c.trolley.maxBraking, unit: 'm/s²', better: 'higher' },
+    { id: 'brakeSet', label: 'Holding brake set time', value: round2(Math.max(holdingBrakeOf(c.trolley).setTime, holdingBrakeOf(c.gantry).setTime, hoistHoldingBrakeOf(c.hoist, sm).setTime)), unit: 's', better: 'lower' },
+    { id: 'hoistBrake', label: 'Hoist brakes (holding + drum)', value: `${round2(hoistHoldingBrakeOf(c.hoist, sm).force / ratedWeight)}× + ${round2(hoistEmergencyBrakeOf(c.hoist, sm).force / ratedWeight)}× rated load`, unit: '', better: 'none' },
     { id: 'gantrySpeed', label: 'Gantry speed', value: c.gantry.maxSpeed, unit: 'm/s', better: 'higher' },
     { id: 'hoistSpeed', label: 'Hoist speed (empty)', value: c.hoist.maxRaiseSpeedEmpty, unit: 'm/s', better: 'higher' },
     { id: 'hoistLoaded', label: 'Hoist speed (rated load)', value: c.hoist.maxRaiseSpeedEmpty * c.hoist.ratedLoadSpeedFactor, unit: 'm/s', better: 'higher' },

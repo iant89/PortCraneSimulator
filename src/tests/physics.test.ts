@@ -99,8 +99,8 @@ describe('Test C: anti-sway reduces oscillation through trolley movement', () =>
     let trolleyMovedAfterRelease = 0;
     runFor(sim, 6);
     runFor(sim, 40, (s) => {
-      // The drive's accelerations (not the instant the mechanical holding brake grabs).
-      if (!s.state.trolley.brakeEngaged) maxAccel = Math.max(maxAccel, Math.abs(s.state.trolley.acceleration));
+      // The drive's accelerations (not the instant it snaps to zero speed and the holding brake grabs).
+      if (!s.state.trolley.brakeEngaged && s.state.trolley.motorState !== 'HOLDING') maxAccel = Math.max(maxAccel, Math.abs(s.state.trolley.acceleration));
       maxSpeed = Math.max(maxSpeed, Math.abs(s.state.trolley.velocity));
       if (s.state.time > 15) trolleyMovedAfterRelease = Math.max(trolleyMovedAfterRelease, Math.abs(s.state.trolley.velocity));
     });

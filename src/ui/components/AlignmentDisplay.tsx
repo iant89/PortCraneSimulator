@@ -1,3 +1,4 @@
+import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AlignmentReadout } from '../../gameplay/spreader/AlignmentSensor';
 
 /** Compressive scale for the magnified view: a few centimetres show, a metre still fits. */
@@ -12,6 +13,25 @@ const STATUS_TEXT = {
   NONE: 'NO TARGET',
 } as const;
 
+/** Where the player left the panel (offset from its home corner) and whether it was folded. */
+const STORE_KEY = 'pcs.alignmentDisplay.v1';
+const loadLayout = (): { x: number; y: number; collapsed: boolean } => {
+  try {
+    const v = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
+    if (v && typeof v.x === 'number' && typeof v.y === 'number') return { x: v.x, y: v.y, collapsed: !!v.collapsed };
+  } catch {
+    /* private mode or bad data: use the default layout */
+  }
+  return { x: 0, y: 0, collapsed: false };
+};
+const saveLayout = (l: { x: number; y: number; collapsed: boolean }) => {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(l));
+  } catch {
+    /* storage unavailable */
+  }
+};
+
 const tone = (miss: number, r: AlignmentReadout) => (miss <= r.tolerance + 1e-6 ? 'ok' : miss <= r.capture ? 'warn' : 'bad');
 
 /**
@@ -20,9 +40,37 @@ const tone = (miss: number, r: AlignmentReadout) => (miss <= r.tolerance + 1e-6 
  * target, laid out as the operator sees it from the cab: the ship at the top,
  * gantry left and right. Corner brackets light per corner, a height tape
  * counts down to touchdown, and the tiles give the move still needed on
- * each drive and the skew.
+ * each drive and the skew. Drag it by its header, fold it to the header
+ * with the arrow button; both are remembered between shifts.
  */
 export function AlignmentDisplay({ r, lasers, onToggleLasers }: { r: AlignmentReadout; lasers: boolean; onToggleLasers?: () => void }) {
+  const [layout, setLayout] = useState(loadLayout);
+  const drag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
+  const update = (l: typeof layout) => {
+    setLayout(l);
+    saveLayout(l);
+  };
+  const onDragStart = (e: ReactPointerEvent<HTMLElement>) => {
+    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: layout.x, oy: layout.y, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onDragMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    // Keep the header on screen: clamp the offset to the viewport.
+    const panel = e.currentTarget.parentElement!.getBoundingClientRect();
+    const baseX = panel.left - layout.x;
+    const baseY = panel.top - layout.y;
+    const x = Math.min(Math.max(d.ox + e.clientX - d.sx, 4 - baseX), window.innerWidth - panel.width - 4 - baseX);
+    const y = Math.min(Math.max(d.oy + e.clientY - d.sy, 4 - baseY), window.innerHeight - 36 - baseY);
+    d.moved = true;
+    setLayout({ ...layout, x, y });
+  };
+  const onDragEnd = (e: ReactPointerEvent<HTMLElement>) => {
+    if (drag.current?.id !== e.pointerId) return;
+    if (drag.current.moved) saveLayout(layout);
+    drag.current = null;
+  };
   const has = r.status !== 'NONE' && !!r.target;
   // Box drawn wide (the long axis runs along the quay, left-right on screen).
   const W = 150;
@@ -59,12 +107,36 @@ export function AlignmentDisplay({ r, lasers, onToggleLasers }: { r: AlignmentRe
   const gantryDir = r.moveGantry > 0 ? '▶' : '◀';
 
   return (
-    <section className={`align-display ${status}`} aria-label="Alignment sensor">
-      <header>
+    <section
+      className={`align-display ${status} ${layout.collapsed ? 'collapsed' : ''}`}
+      aria-label="Alignment sensor"
+      style={{ '--ad-x': `${layout.x}px`, '--ad-y': `${layout.y}px` } as CSSProperties}
+    >
+      <header onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd} onDoubleClick={() => update({ ...layout, x: 0, y: 0 })} title="Drag to move · double-click to put back">
+        <span className="grip" aria-hidden="true">⠿</span>
         <span className="mode">{r.mode === 'PICK' ? 'PICK' : 'SET'}</span>
         <span className="label">{r.label ?? (r.mode === 'PICK' ? 'Spreader empty' : 'Free set-down')}</span>
         <span className={`pill ${status}`}>{STATUS_TEXT[r.status]}</span>
+        <button
+          type="button"
+          className="fold"
+          aria-label={layout.collapsed ? 'Expand alignment sensor' : 'Collapse alignment sensor'}
+          aria-expanded={!layout.collapsed}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => update({ ...layout, collapsed: !layout.collapsed })}
+        >
+          {layout.collapsed ? '▾' : '▴'}
+        </button>
       </header>
+      {layout.collapsed && has && (
+        <div className="mini">
+          <span className={tone(Math.abs(r.moveTrolley), r)}>TRL {r.moveTrolley > 0 ? '▲' : '▼'} {cm(r.moveTrolley)}{unit(r.moveTrolley)}</span>
+          <span className={tone(Math.abs(r.moveGantry), r)}>GTY {r.moveGantry > 0 ? '▶' : '◀'} {cm(r.moveGantry)}{unit(r.moveGantry)}</span>
+          <span>H {r.height.toFixed(1)}m</span>
+        </div>
+      )}
+      {!layout.collapsed && (
+      <>
       <div className="view">
         <svg viewBox="-100 -46 200 92" className="scope" role="img" aria-label={has ? `Offset trolley ${cm(r.moveTrolley)} ${unit(r.moveTrolley)}, gantry ${cm(r.moveGantry)} ${unit(r.moveGantry)}, skew ${skewDeg.toFixed(1)} degrees` : 'No target'}>
           <defs>
@@ -133,6 +205,8 @@ export function AlignmentDisplay({ r, lasers, onToggleLasers }: { r: AlignmentRe
           </button>
         )}
       </footer>
+      </>
+      )}
     </section>
   );
 }

@@ -2537,13 +2537,59 @@ button {
   z-index: 10;
   font-family: var(--mono);
   color: #dfe8ee;
-  background: linear-gradient(160deg, rgba(14, 22, 28, 0.9), rgba(6, 10, 14, 0.86));
+  /* Semi-transparent so the yard shows through. */
+  background: linear-gradient(160deg, rgba(14, 22, 28, 0.55), rgba(6, 10, 14, 0.45));
   border: 1px solid rgba(92, 214, 255, 0.22);
+  translate: var(--ad-x, 0px) var(--ad-y, 0px);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   border-radius: 12px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   overflow: hidden;
   pointer-events: none;
+}
+.align-display header {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+.align-display header:active {
+  cursor: grabbing;
+}
+.align-display .grip {
+  color: var(--ad-cyan);
+  opacity: 0.7;
+}
+.align-display .fold {
+  pointer-events: auto;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  color: #dfe8ee;
+  font-size: 12px;
+  line-height: 1;
+  min-width: 26px;
+  min-height: 22px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.align-display .mini {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.align-display .mini .ok {
+  color: var(--ad-ok);
+}
+.align-display .mini .warn {
+  color: var(--ad-warn);
+}
+.align-display .mini .bad {
+  color: var(--ad-bad);
 }
 .align-display.aligned {
   border-color: rgba(56, 255, 122, 0.55);
@@ -2602,7 +2648,7 @@ button {
   flex: 1;
   height: 112px;
   border-radius: 8px;
-  background: radial-gradient(ellipse at center, rgba(92, 214, 255, 0.08), rgba(0, 0, 0, 0.35));
+  background: radial-gradient(ellipse at center, rgba(92, 214, 255, 0.06), rgba(0, 0, 0, 0.18));
   border: 1px solid rgba(255, 255, 255, 0.06);
 }
 .align-display .grid {
@@ -2723,7 +2769,7 @@ button {
   flex: 1;
   padding: 4px 6px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(0, 0, 0, 0.22);
   border-bottom: 2px solid transparent;
 }
 .align-display footer span {

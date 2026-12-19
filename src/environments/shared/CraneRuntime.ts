@@ -9,7 +9,7 @@ import type { WindSettings } from '../../gameplay/environment/WindSystem';
 import { NEUTRAL_INPUT } from '../../gameplay/input/CraneInput';
 import { GamepadSource, InputSystem, KeyboardSource, VirtualJoystickSource } from '../../gameplay/input/InputSystem';
 import type { CameraMode, CraneScene } from './CraneScene';
-import type { WebGPURenderer } from 'three/webgpu';
+import type { PerspectiveCamera, WebGPURenderer } from 'three/webgpu';
 import { debugBridge, liveDebug } from '../../engine/debug/debugSettings';
 import { SoundSystem } from '../../engine/audio/SoundSystem';
 import { REFUSAL_TEXT, type SpreaderEvent } from '../../gameplay/spreader/SpreaderSystem';
@@ -375,7 +375,8 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.scene.setLasers(this.operator.lasers ? this.laserFrame() : null);
     this.scene.update(this.renderState, state.input, state.wind.velocityAtLoad, { lamps: this.operator.lamps }, deltaMs / 1000);
     this.handleEnvironmentEvents(this.sim.environment.drainEvents());
-    const camera = this.cut?.camera ?? this.scene.cameras[this.cameraMode];
+    // A cut scene's camera wins over the active one (quay crane or yard camera).
+    const camera = this.cut?.camera ?? this.activeCamera();
     this.scene.updateEnvironment(camera, state.wind.velocityAtLoad, deltaMs / 1000);
     const env = this.sim.environment.state;
     const silent = this.userPaused || this.hiddenPause;
@@ -448,6 +449,11 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
 
   /** Environment hook, once per rendered frame after the physics steps. */
   protected onFrame(_dt: number): void {}
+
+  /** The camera rendered this frame (environments can show another view, such as a yard camera). */
+  protected activeCamera(): PerspectiveCamera {
+    return this.scene.cameras[this.cameraMode];
+  }
 
   protected instrumentData(state: CraneSimulationState): InstrumentData {
     return {

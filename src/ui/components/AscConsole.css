@@ -1,0 +1,270 @@
+/* ASC remote operator console ---------------------------------------------- */
+
+/* The camera feed: a CCTV look on the 3D view underneath. */
+.berth.asc-cams .viewport {
+  filter: saturate(0.35) contrast(1.12) brightness(1.05);
+}
+
+.asc-console {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--mono);
+  color: #e6efe6;
+}
+.asc-console button {
+  pointer-events: auto;
+}
+
+.asc-feed-frame {
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgba(160, 220, 170, 0.18);
+}
+.asc-scan {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, 0.12) 2px 3px);
+  mix-blend-mode: multiply;
+}
+.asc-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 120px;
+  height: 120px;
+  transform: translate(-50%, -50%);
+  border: 1px dashed rgba(140, 255, 160, 0.55);
+}
+.asc-reticle::before,
+.asc-reticle::after {
+  content: '';
+  position: absolute;
+  background: rgba(140, 255, 160, 0.7);
+}
+.asc-reticle::before {
+  left: 50%;
+  top: -24px;
+  bottom: -24px;
+  width: 1px;
+}
+.asc-reticle::after {
+  top: 50%;
+  left: -24px;
+  right: -24px;
+  height: 1px;
+}
+.asc-reticle.corner {
+  width: 70px;
+  height: 70px;
+}
+.asc-caption {
+  position: absolute;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 2px #000;
+  padding: 2px 6px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.asc-caption.tl {
+  top: 56px;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+}
+.asc-caption.tr {
+  top: 56px;
+  right: calc(12px + env(safe-area-inset-right, 0px));
+}
+.asc-caption.bl {
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+}
+.asc-rec {
+  color: #ff4a3a;
+  animation: asc-blink 1s steps(2, start) infinite;
+}
+@keyframes asc-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.asc-panel {
+  position: absolute;
+  pointer-events: auto;
+  background: rgba(10, 16, 14, 0.82);
+  border: 1px solid rgba(140, 255, 160, 0.18);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.asc-status {
+  top: 86px;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  width: min(330px, calc(100vw - 24px));
+}
+.asc-status header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.asc-status header b {
+  color: var(--amber);
+  font-size: 14px;
+}
+.asc-phase {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(76, 195, 138, 0.2);
+  color: #9fe6bf;
+}
+.asc-phase.warn {
+  background: var(--amber);
+  color: #111;
+}
+.asc-phase.hold {
+  background: rgba(224, 64, 42, 0.3);
+  color: #ffb4a8;
+}
+.asc-exit {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 6px;
+}
+.asc-job {
+  color: #cfe0d4;
+  margin-bottom: 6px;
+  word-break: break-word;
+}
+.asc-readouts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px 8px;
+  margin: 0 0 6px;
+}
+.asc-readouts div {
+  display: flex;
+  flex-direction: column;
+}
+.asc-readouts dt {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+.asc-readouts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.asc-readouts dd.on {
+  color: var(--green);
+}
+.asc-log {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 6px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #a9b8ad;
+  font-size: 11px;
+}
+.asc-log li + li {
+  opacity: 0.7;
+}
+.asc-yard {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.asc-remote {
+  position: absolute;
+  pointer-events: auto;
+  left: 50%;
+  top: 86px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 10px 12px;
+  background: rgba(40, 28, 0, 0.9);
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+}
+.asc-remote div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.asc-remote b {
+  color: var(--amber);
+}
+.asc-remote button {
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  padding: 10px 14px;
+  background: var(--amber);
+  color: #111;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.asc-picker {
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+}
+.asc-views,
+.asc-cranes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.asc-views button,
+.asc-cranes button {
+  border: 1px solid rgba(140, 255, 160, 0.25);
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 4px;
+  padding: 6px 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.asc-cranes button {
+  min-width: 40px;
+}
+.asc-views button.on,
+.asc-cranes button.on {
+  background: #9fe6bf;
+  color: #0b1510;
+  font-weight: 700;
+}
+.asc-cranes button.remote:not(.on) {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.asc-hint {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+@media (max-width: 760px) {
+  .asc-status {
+    top: 76px;
+    width: min(260px, calc(100vw - 24px));
+    font-size: 11px;
+  }
+  .asc-remote {
+    top: auto;
+    bottom: 120px;
+  }
+  .asc-caption.tl,
+  .asc-caption.tr {
+    top: 50px;
+  }
+}

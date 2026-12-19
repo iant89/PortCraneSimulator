@@ -21,6 +21,11 @@ import { liveAccessibility } from '../../engine/accessibility/accessibility';
 import { haptic, liveControls } from '../../gameplay/input/controlSettings';
 import { DEFAULT_KEY_BINDINGS, keyLabel } from '../../gameplay/input/InputSystem';
 import * as THREE from 'three/webgpu';
+import { readAlignment, type AlignmentReadout } from '../../gameplay/spreader/AlignmentSensor';
+import type { LaserFrame } from './LaserGuides';
+
+const LASER_QUAT = new THREE.Quaternion();
+const LASER_EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** Emulated render frame rates for testing frame-rate independence in the browser (spec §32.3). */
 export type FrameRateMode = 'native' | 120 | 90 | 60 | 30 | 20 | 'variable';
@@ -75,6 +80,8 @@ export interface RadioMessage {
 export interface OperatorState {
   workLights: boolean;
   wipers: boolean;
+  /** Spreader laser guides projected onto the target. */
+  lasers: boolean;
   horn: boolean;
   shiftTime: number;
   containersHandled: number;
@@ -90,6 +97,8 @@ export interface TelemetrySnapshot {
   history: SwingSample[];
   operator: OperatorState;
   environment: EnvironmentState;
+  /** Alignment sensor: hoisted body against what it is about to land on. */
+  alignment: AlignmentReadout;
 }
 
 const WEATHER_FORECAST: Record<string, string> = {
@@ -147,6 +156,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   operator: OperatorState = {
     workLights: false,
     wipers: false,
+    lasers: false,
     horn: false,
     shiftTime: 0,
     containersHandled: 0,
@@ -156,6 +166,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   };
 
   cameraMode: CameraMode = 'cab';
+  alignment: AlignmentReadout;
   frameRateMode: FrameRateMode = 'native';
   stats: FrameStats = {
     backend: 'starting',
@@ -181,6 +192,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   ) {
     this.runner = new SimulationRunner(this.sim, interpolateCraneRenderState);
     this.renderState = this.sim.snapshot();
+    this.alignment = readAlignment(this.sim);
     // Bindings come from the menu's Controls settings (applied to DEFAULT_KEY_BINDINGS in place).
     this.keyboard = new KeyboardSource(window);
     this.keyboard.onAction = (a) => {
@@ -190,6 +202,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       if (a === 'horn') this.setHorn(true);
       if (a === 'workLights') this.toggleWorkLights();
       if (a === 'wipers') this.toggleWipers();
+      if (a === 'lasers') this.toggleLasers();
       this.publish();
     };
     this.keyboard.onRelease = (a) => {
@@ -267,8 +280,8 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       if (!dragging) return;
       const c = liveControls.value;
       const k = 0.004 * c.lookSensitivity;
-      this.scene.cabYaw = Math.max(-1.6, Math.min(1.6, this.scene.cabYaw - (e.clientX - lx) * k));
-      this.scene.cabPitch = Math.max(-1.5, Math.min(0.3, this.scene.cabPitch - (e.clientY - ly) * k * (c.invertLook ? -1 : 1)));
+      // Keep dragging the view down to lean forward over the glass floor.
+      this.scene.lookAround(-(e.clientX - lx) * k, -(e.clientY - ly) * k * (c.invertLook ? -1 : 1));
       lx = e.clientX;
       ly = e.clientY;
     };
@@ -358,6 +371,8 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.handleEvents(this.sim.drainEvents());
     this.onFrame(deltaMs / 1000);
     this.updateLamps();
+    this.alignment = readAlignment(this.sim);
+    this.scene.setLasers(this.operator.lasers ? this.laserFrame() : null);
     this.scene.update(this.renderState, state.input, state.wind.velocityAtLoad, { lamps: this.operator.lamps }, deltaMs / 1000);
     this.handleEnvironmentEvents(this.sim.environment.drainEvents());
     // A cut scene's camera wins over the active one (quay crane or yard camera).
@@ -373,7 +388,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     });
     if (now - this.lastInstrumentDraw > 150) {
       this.lastInstrumentDraw = now;
-      this.scene.updateInstruments(this.instrumentData(state));
+      this.scene.updateInstruments({ ...this.instrumentData(state), alignment: this.alignment });
     }
     this.updateDriveSound(state, silent, deltaMs / 1000);
     if (this.cameraMode === 'orbit' && this.orbit) {
@@ -471,6 +486,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
       history: this.history.slice(),
       operator: { ...this.operator, radio: this.operator.radio.slice(), lamps: { ...this.operator.lamps }, captions: this.operator.captions.slice() },
       environment: this.sim.environment.snapshot(),
+      alignment: this.alignment,
     };
   }
 
@@ -597,7 +613,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
 
   /** Camera modes this crane has (CCTV only when the cab upgrade fitted one). */
   get cameraModes(): CameraMode[] {
-    return this.scene.hasCctv ? ['cab', 'orbit', 'side', 'cctv'] : ['cab', 'orbit', 'side'];
+    return this.scene.hasCctv ? ['cab', 'floor', 'spreader', 'orbit', 'side', 'cctv'] : ['cab', 'floor', 'spreader', 'orbit', 'side'];
   }
 
   setCameraMode(mode: CameraMode): void {
@@ -675,6 +691,42 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
     this.publish();
   }
 
+  toggleLasers(): void {
+    this.operator.lasers = !this.operator.lasers;
+    this.publish();
+  }
+
+  /** Laser beams from the hoisted body's bottom corners to whatever is below each (render-side read of the cargo world). */
+  private laserFrame(): LaserFrame {
+    const r = this.renderState;
+    const world = this.sim.world;
+    const held = r.attachedContainerId ? world.get(r.attachedContainerId) : undefined;
+    const q = held ? r.containerRotation : r.spreaderRotation;
+    const pos = held ? r.containerPosition : r.spreaderPosition;
+    LASER_EULER.setFromQuaternion(LASER_QUAT.set(q.x, q.y, q.z, q.w), 'YXZ');
+    const yaw = LASER_EULER.y;
+    const length = held ? held.instance.type.dimensions.length : r.spreaderLength;
+    const width = held ? held.instance.type.dimensions.width : 2.438;
+    const bottom = held ? pos.y - held.instance.type.dimensions.height / 2 : pos.y - this.sim.config.structure.spreaderHeight / 2;
+    const exclude = held?.instance.containerId ?? null;
+    const hit = (x: number, z: number) => world.supportBelow({ x, z, yaw, hx: 0.05, hz: 0.05 }, bottom, exclude).height;
+    const cs = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    const corners = [
+      [1, 1],
+      [1, -1],
+      [-1, -1],
+      [-1, 1],
+    ].map(([ax, az]) => {
+      const lx = (ax * width) / 2;
+      const lz = (az * length) / 2;
+      const x = pos.x + lx * cs + lz * sn;
+      const z = pos.z - lx * sn + lz * cs;
+      return { x, y: bottom, z, hitY: hit(x, z) };
+    });
+    return { corners, centre: { x: pos.x, z: pos.z, hitY: hit(pos.x, pos.z) }, yaw, length, width, status: this.alignment.status };
+  }
+
   toggleWipers(): void {
     this.operator.wipers = !this.operator.wipers;
     this.publish();
@@ -684,6 +736,7 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   resetView(): void {
     this.scene.cabYaw = 0.1;
     this.scene.cabPitch = -1.45;
+    this.scene.cabLean = 0;
   }
 
   dispose(): void {

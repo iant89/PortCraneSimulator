@@ -94,6 +94,25 @@ export interface CargoWorldRules {
   onLifted?(container: WorldContainer): void;
   /** Container released by the spreader at its final pose. */
   onReleased?(container: WorldContainer, verdict: PlacementVerdict): void;
+  /** Where a hoisted container ought to be set down (alignment sensor); read-only, any height. */
+  approachTarget?(container: WorldContainer, pose: Pose): ApproachTarget | null;
+}
+
+/** A set-down target for the alignment sensor: centre, yaw and footprint, with its tolerances. */
+export interface ApproachTarget {
+  /** Operator-facing name, e.g. "TRUCK AB-123 · LANE 2" or "BAY 14 / ROW 02 / TIER 84". */
+  label: string;
+  x: number;
+  z: number;
+  yaw: number;
+  length: number;
+  width: number;
+  /** Largest centre miss the cones / chassis accept, m. */
+  tolerance: number;
+  /** Largest twist accepted, rad. */
+  yawTolerance: number;
+  /** Miss the cell guides / chassis cones still pull in, m. */
+  capture: number;
 }
 
 /** A horizontal oriented rectangle: centre, yaw and half extents (x across, z along). */

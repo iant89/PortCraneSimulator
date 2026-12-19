@@ -37,10 +37,11 @@ export type KeyAction =
   | 'spreaderUnlock'
   | 'horn'
   | 'workLights'
-  | 'wipers';
+  | 'wipers'
+  | 'lasers';
 
 /** Actions that fire once per key press rather than acting as held axes. */
-export const MOMENTARY_ACTIONS: readonly KeyAction[] = ['emergencyStop', 'spreaderLock', 'spreaderUnlock', 'horn', 'workLights', 'wipers'];
+export const MOMENTARY_ACTIONS: readonly KeyAction[] = ['emergencyStop', 'spreaderLock', 'spreaderUnlock', 'horn', 'workLights', 'wipers', 'lasers'];
 
 export const KEY_ACTION_LABELS: Record<KeyAction, string> = {
   trolleyForward: 'Trolley toward ship',
@@ -55,6 +56,7 @@ export const KEY_ACTION_LABELS: Record<KeyAction, string> = {
   horn: 'Horn (hold)',
   workLights: 'Work lights',
   wipers: 'Wipers',
+  lasers: 'Laser guides',
 };
 
 export type KeyBindings = Record<KeyAction, string[]>;
@@ -73,6 +75,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   horn: ['KeyH'],
   workLights: ['KeyG'],
   wipers: ['KeyY'],
+  lasers: ['KeyB'],
 };
 
 /** Human-readable key name for a KeyboardEvent.code. */

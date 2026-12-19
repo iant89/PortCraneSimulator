@@ -1857,51 +1857,6 @@ button {
   }
 }
 
-/* Placement alignment sensor */
-@media (min-width: 901px) and (min-height: 521px) {
-  /* The sensor makes the job card taller: keep the crew board below it. */
-  .job-card.sensing ~ .crew-card {
-    top: 318px;
-  }
-}
-.placement-sensor {
-  margin-top: 4px;
-  font-family: var(--mono);
-  font-size: 10px;
-}
-.placement-sensor .lane-fill {
-  fill: rgba(242, 242, 234, 0.08);
-}
-.placement-sensor .lane-line {
-  stroke: #f2f2ea;
-  stroke-width: 1.5;
-}
-.placement-sensor .box {
-  stroke-width: 1;
-}
-.placement-sensor .box.ok {
-  fill: rgba(127, 255, 176, 0.45);
-  stroke: #7fffb0;
-}
-.placement-sensor .box.bad {
-  fill: rgba(255, 106, 85, 0.45);
-  stroke: #ff6a55;
-}
-.placement-sensor .readout {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-}
-.placement-sensor .ok {
-  color: #7fffb0;
-}
-.placement-sensor .warn {
-  color: var(--amber);
-}
-.placement-sensor .bad {
-  color: #ff6a55;
-}
-
 /* Ship turnaround summary */
 .turnaround-card {
   position: absolute;
@@ -2566,6 +2521,421 @@ button {
   }
   .row > span:first-child {
     width: 130px;
+  }
+}
+
+/* Alignment sensor display ------------------------------------------------- */
+.align-display {
+  --ad-ok: #38ff7a;
+  --ad-warn: #ffc23a;
+  --ad-bad: #ff5a4a;
+  --ad-cyan: #5cd6ff;
+  position: absolute;
+  right: calc(90px + env(safe-area-inset-right, 0px));
+  bottom: calc(200px + env(safe-area-inset-bottom, 0px));
+  width: 300px;
+  z-index: 10;
+  font-family: var(--mono);
+  color: #dfe8ee;
+  /* Semi-transparent so the yard shows through. */
+  background: linear-gradient(160deg, rgba(14, 22, 28, 0.55), rgba(6, 10, 14, 0.45));
+  border: 1px solid rgba(92, 214, 255, 0.22);
+  translate: var(--ad-x, 0px) var(--ad-y, 0px);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  overflow: hidden;
+  pointer-events: none;
+}
+.align-display header {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+.align-display header:active {
+  cursor: grabbing;
+}
+.align-display .grip {
+  color: var(--ad-cyan);
+  opacity: 0.7;
+}
+.align-display .fold {
+  pointer-events: auto;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  color: #dfe8ee;
+  font-size: 12px;
+  line-height: 1;
+  min-width: 26px;
+  min-height: 22px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.align-display .mini {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.align-display .mini .ok {
+  color: var(--ad-ok);
+}
+.align-display .mini .warn {
+  color: var(--ad-warn);
+}
+.align-display .mini .bad {
+  color: var(--ad-bad);
+}
+.align-display.aligned {
+  border-color: rgba(56, 255, 122, 0.55);
+  box-shadow: 0 0 18px rgba(56, 255, 122, 0.25), 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.align-display header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 5px;
+  font-size: 11px;
+}
+.align-display .mode {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(92, 214, 255, 0.16);
+  color: var(--ad-cyan);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.align-display .label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #aebbc4;
+}
+.align-display .pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+}
+.align-display .pill.aligned {
+  background: var(--ad-ok);
+  color: #04210f;
+}
+.align-display .pill.capture {
+  background: var(--ad-warn);
+  color: #2a1c00;
+}
+.align-display .pill.adjust {
+  background: rgba(255, 90, 74, 0.2);
+  color: var(--ad-bad);
+}
+.align-display .view {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px;
+}
+.align-display .scope {
+  flex: 1;
+  height: 112px;
+  border-radius: 8px;
+  background: radial-gradient(ellipse at center, rgba(92, 214, 255, 0.06), rgba(0, 0, 0, 0.18));
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.align-display .grid {
+  fill: none;
+  stroke: rgba(92, 214, 255, 0.07);
+  stroke-width: 0.5;
+}
+.align-display .axis {
+  stroke: rgba(92, 214, 255, 0.25);
+  stroke-width: 0.6;
+  stroke-dasharray: 2 2;
+}
+.align-display .compass {
+  font-size: 6px;
+  fill: rgba(174, 187, 196, 0.7);
+  letter-spacing: 0.1em;
+}
+.align-display .empty {
+  font-size: 7px;
+  fill: var(--muted);
+  text-anchor: middle;
+  letter-spacing: 0.12em;
+}
+.align-display .target {
+  fill: rgba(92, 214, 255, 0.06);
+  stroke: rgba(92, 214, 255, 0.55);
+  stroke-width: 0.8;
+  stroke-dasharray: 3 2;
+}
+.align-display .bracket {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke: var(--muted);
+}
+.align-display .bracket.ok {
+  stroke: var(--ad-ok);
+  filter: drop-shadow(0 0 2px var(--ad-ok));
+}
+.align-display .bracket.warn {
+  stroke: var(--ad-warn);
+}
+.align-display .bracket.bad {
+  stroke: var(--ad-bad);
+}
+.align-display .subject {
+  fill: rgba(255, 255, 255, 0.07);
+  stroke: #f2f6f8;
+  stroke-width: 1.2;
+  rx: 1.5;
+}
+.align-display .subject.aligned {
+  fill: rgba(56, 255, 122, 0.18);
+  stroke: var(--ad-ok);
+}
+.align-display .subject.capture {
+  fill: rgba(255, 194, 58, 0.14);
+  stroke: var(--ad-warn);
+}
+.align-display .laser {
+  stroke: rgba(255, 90, 74, 0.25);
+  stroke-width: 0.6;
+}
+.align-display .laser.on {
+  stroke: #ff3b30;
+  stroke-width: 0.9;
+  filter: drop-shadow(0 0 1.5px #ff3b30);
+}
+.align-display.aligned .laser.on {
+  stroke: var(--ad-ok);
+  filter: drop-shadow(0 0 1.5px var(--ad-ok));
+}
+.align-display .centre {
+  fill: #f2f6f8;
+}
+.align-display .centre.aligned {
+  fill: var(--ad-ok);
+}
+.align-display .tape {
+  width: 38px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 9px;
+  color: var(--muted);
+}
+.align-display .tape svg {
+  width: 20px;
+  height: 80px;
+}
+.align-display .tape .tick {
+  stroke: rgba(255, 255, 255, 0.3);
+  stroke-width: 1;
+}
+.align-display .tape .fill {
+  fill: rgba(92, 214, 255, 0.22);
+}
+.align-display .tape .marker {
+  fill: var(--ad-cyan);
+}
+.align-display .tape.warn .fill {
+  fill: rgba(255, 194, 58, 0.35);
+}
+.align-display .tape.warn .marker {
+  fill: var(--ad-warn);
+}
+.align-display .tape b {
+  font-size: 15px;
+  color: #f2f6f8;
+  line-height: 1.1;
+}
+.align-display footer {
+  display: flex;
+  gap: 6px;
+  padding: 7px 8px 8px;
+}
+.align-display footer > div {
+  flex: 1;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+  border-bottom: 2px solid transparent;
+}
+.align-display footer span {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.align-display footer b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.align-display footer small {
+  font-size: 10px;
+  margin-left: 2px;
+  color: var(--muted);
+}
+.align-display footer .ok {
+  border-color: var(--ad-ok);
+}
+.align-display footer .ok b {
+  color: var(--ad-ok);
+}
+.align-display footer .warn {
+  border-color: var(--ad-warn);
+}
+.align-display footer .warn b {
+  color: var(--ad-warn);
+}
+.align-display footer .bad {
+  border-color: var(--ad-bad);
+}
+.align-display footer .bad b {
+  color: var(--ad-bad);
+}
+.align-display footer .dim b {
+  color: var(--muted);
+}
+.align-display .laser-btn {
+  pointer-events: auto;
+}
+/* With a side panel open on the right, the sensor moves to the left, above the hoist stick. */
+.manifest-open .align-display {
+  right: auto;
+  left: calc(10px + env(safe-area-inset-left, 0px));
+}
+.panels-open .align-display {
+  right: 430px;
+}
+@media (max-width: 900px), (max-height: 520px) {
+  .align-display {
+    width: 210px;
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    bottom: auto;
+    top: calc(84px + env(safe-area-inset-top, 0px));
+    border-radius: 10px;
+  }
+  .align-display .scope {
+    height: 52px;
+  }
+  .align-display .tape svg {
+    display: none;
+  }
+  .align-display .tape {
+    justify-content: center;
+  }
+  .align-display footer span {
+    font-size: 8px;
+  }
+  .align-display header {
+    padding: 4px 8px 3px;
+    font-size: 10px;
+  }
+  .align-display .tape {
+    width: 30px;
+  }
+  .align-display .tape b {
+    font-size: 12px;
+  }
+  .align-display footer {
+    padding: 4px 6px 5px;
+    gap: 4px;
+  }
+  .align-display footer b {
+    font-size: 12px;
+  }
+  .manifest-open .align-display,
+  .panels-open .align-display {
+    left: auto;
+    right: calc(84px + env(safe-area-inset-right, 0px));
+  }
+}
+
+/* Floor window / spreader camera reticle */
+.view-reticle {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.view-reticle.floor {
+  box-shadow: inset 0 0 0 10px rgba(30, 34, 38, 0.85), inset 0 0 60px 24px rgba(0, 0, 0, 0.55);
+}
+.view-reticle .tag {
+  position: absolute;
+  left: 50%;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(6, 10, 14, 0.7);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #9fe3ff;
+}
+.view-reticle.floor i {
+  display: none;
+}
+.view-reticle i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: rgba(159, 227, 255, 0.55);
+}
+.view-reticle .h {
+  width: 64px;
+  height: 1px;
+  transform: translate(-50%, 0);
+}
+.view-reticle .v {
+  width: 1px;
+  height: 64px;
+  transform: translate(0, -50%);
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  /* Five camera views no longer fit beside the name: keep the controls on two rows above the HUD. */
+  .brand {
+    display: none;
+  }
+  .align-display {
+    top: calc(156px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: auto;
+    width: min(280px, calc(100vw - 100px));
+  }
+  .manifest-open .align-display,
+  .panels-open .align-display {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: auto;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  /* No room for every switch in the top row: the sensor stays on. */
+  .cab-switches .sensor-switch {
+    display: none;
+  }
+  .cab-switches .switch {
+    min-width: 0;
+    padding: 2px 5px;
+    letter-spacing: 0.04em;
+  }
+  .topbar .seg button {
+    padding-left: 8px;
+    padding-right: 8px;
   }
 }
 

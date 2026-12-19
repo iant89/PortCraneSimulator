@@ -1,9 +1,8 @@
-import { PlacementSensor } from '../../ui/components/PlacementSensor';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { BerthRuntime, type BerthSnapshot } from './BerthRuntime';
 import { BERTH_SCENARIOS, type BerthScenario } from './scenarios';
 import type { TelemetrySnapshot } from '../shared/CraneRuntime';
-import type { CameraMode } from '../shared/CraneScene';
+import { CAMERA_LABELS, type CameraMode } from '../shared/CraneScene';
 import type { RendererPreference } from '../../engine/rendering/createRenderer';
 import { CRANE_PRESETS, getCranePreset } from '../../gameplay/crane/cranePresets';
 import type { CareerSystem } from '../../gameplay/career/CareerSystem';
@@ -286,7 +285,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
         <div className="seg">
           {(runtime?.cameraModes ?? (['cab', 'orbit', 'side'] as CameraMode[])).map((m) => (
             <button key={m} className={camera === m ? 'on' : ''} onClick={() => onCameraChange(m)}>
-              {m === 'cab' ? 'Cab' : m === 'orbit' ? 'Orbit' : m === 'side' ? 'Side' : 'CCTV'}
+              {CAMERA_LABELS[m]}
             </button>
           ))}
         </div>
@@ -318,7 +317,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
 
       {job && (
         <div
-          className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''} ${placement?.verdict.guide ? 'sensing' : ''} ${jobCollapsed ? 'collapsed' : ''}`}
+          className={`job-card ${berth?.phase === 'COMPLETE' ? 'done' : ''} ${jobCollapsed ? 'collapsed' : ''}`}
           style={{ '--jc-x': `${jobPos.x}px`, '--jc-y': `${jobPos.y}px` } as CSSProperties}
           aria-live="polite"
         >
@@ -351,7 +350,6 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
           {!jobCollapsed && <div className={`job-status ${placement ? (placement.verdict.ok ? 'ok' : 'bad') : ''}`}>
             {placement ? (placement.verdict.ok ? `Release OK${placement.verdict.label ? `: ${placement.verdict.label}` : ''}` : placement.verdict.reason) : job.status}
           </div>}
-          {!jobCollapsed && placement?.verdict.guide && <PlacementSensor guide={placement.verdict.guide} ok={placement.verdict.ok} />}
           {!jobCollapsed && berth && !showCrew && (
             <div className="job-signal">
               <SignalBadge signal={berth.signal} />

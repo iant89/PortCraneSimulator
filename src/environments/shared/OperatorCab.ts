@@ -18,6 +18,8 @@ export const CAB_SIZE = { length: 3.4, height: 2.7, width: 2.8 } as const;
 
 /** Operator eye position in cab coordinates (seated). */
 export const CAB_EYE = new THREE.Vector3(-0.5, -0.08, 0);
+/** Eye position leaning fully forward over the glass floor, a little off the centre floor beam (cab coordinates). */
+export const CAB_EYE_LEANING = new THREE.Vector3(0.15, -0.6, 0.38);
 
 const std = (color: number, roughness = 0.6, metalness = 0.2) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
@@ -100,6 +102,8 @@ export class OperatorCab {
   private readonly rainMesh: THREE.Mesh;
   private readonly glass: THREE.MeshStandardMaterial;
   private readonly glassLen: number;
+  /** Floor-window camera mount, just under the glass at its centre (cab coordinates). */
+  readonly floorViewPoint: THREE.Vector3;
   private readonly glassWidth: number;
   /** Drops on the windscreen, in texture space (0..1). */
   private drops: Array<{ u: number; v: number; r: number }> = [];
@@ -168,6 +172,7 @@ export class OperatorCab {
       small.position.set(rearX + solidDepth + pane / 2, floorY, 0);
       this.group.add(small);
     }
+    this.floorViewPoint = new THREE.Vector3(floorWindow ? rearX + solidDepth + glassLen / 2 : rearX + solidDepth + 0.275, floorY - 0.08, 0);
     // Floor frame and kick rail around the glass floor.
     for (const z of [-d / 2 + 0.05, 0, d / 2 - 0.05]) boxAt(this.group, [glassLen, 0.07, 0.06], [rearX + solidDepth + glassLen / 2, floorY, z], frame);
     boxAt(this.group, [0.06, 0.07, d], [rearX + solidDepth, floorY, 0], frame);

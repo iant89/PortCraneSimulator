@@ -15,9 +15,11 @@ import {
 } from './CraneCatalogue';
 import { ECONOMY, type LedgerEntry } from './ShiftLedger';
 import { usd } from './money';
+import { DEFAULT_DIFFICULTY, getDifficulty, type DifficultyId } from '../difficulty/Difficulty';
 
 /** The operator's career: money, equipment, setup and a permanent safety record. */
-export type CareerDifficulty = 'easy' | 'normal' | 'hard';
+/** The career's difficulty level (crane assists, wind on the load and pay rate). */
+export type CareerDifficulty = DifficultyId;
 export type CareerMode = 'campaign' | 'free';
 
 export interface FreePlayConfig {
@@ -159,7 +161,7 @@ export const DEFAULT_FREE_PLAY: FreePlayConfig = {
 
 export const DEFAULT_CAREER_SETUP: CareerSetup = {
   name: 'New Career',
-  difficulty: 'normal',
+  difficulty: DEFAULT_DIFFICULTY,
   portId: 'XAPA',
   mode: 'campaign',
   freePlay: DEFAULT_FREE_PLAY,
@@ -269,7 +271,7 @@ export class CareerSystem {
 
   /** Difficulty and permanent record marks both affect positive pay, never penalties. */
   get payMultiplier(): number {
-    const difficulty = this.state.difficulty === 'easy' ? 1.1 : this.state.difficulty === 'hard' ? 0.9 : 1;
+    const difficulty = getDifficulty(this.state.difficulty).payScale;
     const markPenalty = Math.min(CAREER_RECORD_PAY_PENALTY_CAP, this.state.careerRecord.permanentMarks * CAREER_RECORD_PAY_PENALTY_PER_MARK);
     return difficulty * (1 - markPenalty);
   }

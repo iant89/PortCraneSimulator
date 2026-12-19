@@ -10,6 +10,7 @@ import { NewCareerScreen } from './ui/menu/NewCareerScreen';
 import { HelpScreen } from './ui/menu/HelpScreen';
 import { PauseMenu } from './ui/menu/PauseMenu';
 import { SettingsScreen, type SettingsTab } from './ui/menu/SettingsScreen';
+import { currentDifficulty, setCurrentDifficulty } from './environments/shared/conditions';
 import { applySettings, loadSettings, saveSettings, type UserSettings } from './ui/menu/settingsStore';
 import { WorkshopScreen, usd } from './ui/career/WorkshopScreen';
 import { CareerStatsScreen } from './ui/career/CareerStatsScreen';
@@ -159,7 +160,25 @@ export function App() {
     setOverlay('settings');
   };
   const closeSettings = () => setOverlay(settingsReturn === 'pause' ? 'pause' : null);
-  const settingsScreen = <SettingsScreen tab={tab} onTab={setTab} settings={settings} onChange={change} onBack={closeSettings} inGame={inGame} craneId={career?.state.activeCraneId} />;
+  const [, bumpDifficulty] = useState(0);
+  const settingsScreen = (
+    <SettingsScreen
+      tab={tab}
+      onTab={setTab}
+      settings={settings}
+      onChange={change}
+      onBack={closeSettings}
+      inGame={inGame}
+      craneId={career?.state.activeCraneId}
+      difficulty={currentDifficulty(career)}
+      hasCareer={!!career}
+      onDifficulty={(d) => {
+        setCurrentDifficulty(career, d);
+        persist();
+        bumpDifficulty((n) => n + 1);
+      }}
+    />
+  );
 
   const active = career ? factoryConfig(career.state.activeCraneId) : null;
   const careerLine = career && active ? `${usd(career.balance)} · Gen ${active.generation} ${active.name}` : null;

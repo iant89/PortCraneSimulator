@@ -6,9 +6,11 @@ import type { ControlSettings } from '../../gameplay/input/controlSettings';
 import { factoryBindings, type AudioSettings, type UserSettings } from './settingsStore';
 import { useMenuNav } from './useMenuNav';
 import { CranePreview } from './CranePreview';
+import { DEFAULT_DIFFICULTY, DIFFICULTIES, getDifficulty, payNote, type DifficultyId } from '../../gameplay/difficulty/Difficulty';
 
-export type SettingsTab = 'graphics' | 'audio' | 'controls' | 'accessibility';
+export type SettingsTab = 'gameplay' | 'graphics' | 'audio' | 'controls' | 'accessibility';
 const TABS: Array<{ id: SettingsTab; label: string }> = [
+  { id: 'gameplay', label: 'Gameplay' },
   { id: 'graphics', label: 'Graphics' },
   { id: 'audio', label: 'Audio' },
   { id: 'controls', label: 'Controls' },
@@ -95,9 +97,14 @@ export interface SettingsScreenProps {
   /** True when a running scene exists, so renderer changes need a restart. */
   inGame: boolean;
   craneId?: string;
+  /** Difficulty in force (the loaded career's, or the practice default). */
+  difficulty?: DifficultyId;
+  onDifficulty?: (d: DifficultyId) => void;
+  /** A career is loaded (pay follows the level). */
+  hasCareer?: boolean;
 }
 
-export function SettingsScreen({ tab, onTab, settings, onChange, onBack, inGame, craneId }: SettingsScreenProps) {
+export function SettingsScreen({ tab, onTab, settings, onChange, onBack, inGame, craneId, difficulty = DEFAULT_DIFFICULTY, onDifficulty, hasCareer = false }: SettingsScreenProps) {
   const body = useRef<HTMLDivElement>(null);
   useMenuNav(body);
   const device = useDeviceKind();
@@ -154,6 +161,11 @@ export function SettingsScreen({ tab, onTab, settings, onChange, onBack, inGame,
       </header>
 
       <div className="settings-body" ref={body} key={tab}>
+        {tab === 'gameplay' && <Section title="Difficulty">
+          <Choice<DifficultyId> label="Difficulty" hint={`${getDifficulty(difficulty).summary}${hasCareer ? ` ${payNote(getDifficulty(difficulty).payScale)} on this career.` : ''}`} value={difficulty} options={DIFFICULTIES.map((d) => ({ id: d.id, label: d.label }))} onChange={(d) => onDifficulty?.(d)} />
+          <p className="note">The wind blows the same at every level; the level sets how hard it pushes the spreader, how much help you get with swing and alignment, and the pay rate.{inGame ? ' A change applies straight away.' : ''}</p>
+        </Section>}
+
         {tab === 'graphics' && <>
           <Section title="Quality">
             <Choice label="Quality preset" hint={g.preset === 'auto' ? `Auto picked ${detectAutoPreset()} for this device.` : 'WebGL may reduce effects without changing the simulation.'} value={g.preset} options={[...PRESETS, ...(g.preset === 'custom' ? [{ id: 'custom' as QualityPreset, label: 'Custom' }] : [])]} onChange={pickPreset} />

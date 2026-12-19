@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { DIFFICULTIES, getDifficulty, payNote } from '../../gameplay/difficulty/Difficulty';
 import { CRANE_MODELS, DEFAULT_CAREER_SETUP, type CareerDifficulty, type CareerMode, type CareerSetup, type FreePlayConfig } from '../../gameplay/career/CareerSystem';
 import { factoryConfig } from '../../gameplay/career/CraneCatalogue';
 import { PORTS } from '../../gameplay/cargo/CargoGenerator';
@@ -40,9 +41,9 @@ export function NewCareerScreen({ onBack, onCreate }: NewCareerScreenProps) {
           <div className="form-grid">
             <label className="form-field">
               <span>Difficulty</span>
-              <small>Easy pays 110%, normal 100%, hard 90%.</small>
+              <small>{getDifficulty(setup.difficulty).summary} {payNote(getDifficulty(setup.difficulty).payScale)}. Change it any time in Settings.</small>
               <select value={setup.difficulty} onChange={(e) => setSetup({ ...setup, difficulty: e.target.value as CareerDifficulty })}>
-                <option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option>
+                {DIFFICULTIES.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
               </select>
             </label>
             <label className="form-field">

@@ -18,7 +18,8 @@ import { CrewPanel, SignalBadge } from '../../ui/components/CrewPanel';
 import { MenuBackground } from '../../ui/menu/MenuBackground';
 import { TurnaroundPanel } from '../../ui/components/TurnaroundPanel';
 import { AscConsole } from '../../ui/components/AscConsole';
-import { conditionsFromUrl, DEFAULT_CONDITIONS, START_TIMES, WEATHER_MODES, type ShiftConditions } from '../shared/conditions';
+import { conditionsFromUrl, currentDifficulty, DEFAULT_CONDITIONS, onDifficultyChange, setCurrentDifficulty, START_TIMES, WEATHER_MODES, type ShiftConditions } from '../shared/conditions';
+import { DIFFICULTIES, getDifficulty, payNote, type DifficultyId } from '../../gameplay/difficulty/Difficulty';
 import { FineTicket } from '../../ui/components/FineTicket';
 import { MenuIcon } from '../../ui/components/Icons';
 
@@ -62,19 +63,19 @@ export function BerthApp(props: BerthAppProps) {
       const base = scenarioById(r.scenarioId);
       const scenario = { ...base, id: r.seed === base.options.seed ? base.id : `${base.id}-next`, options: { ...base.options, seed: r.seed } };
       const craneId = career.state.cranes.some((c) => c.craneId === r.craneId) ? r.craneId : career.state.activeCraneId;
-      return { scenario, craneId, conditions: { startHour: r.startHour, weather: r.weather as ShiftConditions['weather'] }, resume: r };
+      return { scenario, craneId, conditions: { startHour: r.startHour, weather: r.weather as ShiftConditions['weather'], difficulty: currentDifficulty(career) }, resume: r };
     }
     if (props.resume && career) {
       // The next ship for the same service, alongside at the hour the last shift ended.
       const base = scenarioById(props.resume.scenarioId);
       const scenario = nextVessel({ ...base, options: { ...base.options, seed: props.resume.seed } });
-      return { scenario, craneId: career.state.activeCraneId, conditions: { startHour: props.resume.startHour, weather: props.resume.weather as ShiftConditions['weather'] } };
+      return { scenario, craneId: career.state.activeCraneId, conditions: { startHour: props.resume.startHour, weather: props.resume.weather as ShiftConditions['weather'], difficulty: currentDifficulty(career) } };
     }
     if (!quick) return null;
     // ?crane=sts-megamax (id prefix) or ?crane=gen4 (generation).
     const wanted = params.get('crane') ?? '__';
     const preset = CRANE_PRESETS.find((c) => c.id.startsWith(wanted) || `gen${c.generation}` === wanted) ?? CRANE_PRESETS[2];
-    return { scenario: career ? { ...quick, options: { ...quick.options, portCode: career.state.portId } } : quick, craneId: career ? career.state.activeCraneId : preset.id, conditions: { ...DEFAULT_CONDITIONS, ...conditionsFromUrl() } };
+    return { scenario: career ? { ...quick, options: { ...quick.options, portCode: career.state.portId } } : quick, craneId: career ? career.state.activeCraneId : preset.id, conditions: { ...DEFAULT_CONDITIONS, difficulty: currentDifficulty(career), ...conditionsFromUrl() } };
   });
   if (!setup) return <BerthSetup career={career} onStart={(scenario, craneId, conditions) => setSetup({ scenario: career ? { ...scenario, options: { ...scenario.options, portCode: career.state.portId } } : scenario, craneId, conditions })} onBack={props.onExit} />;
   return (
@@ -106,8 +107,13 @@ function BerthSetup({ career, onStart, onBack }: { career: CareerSystem | null; 
   const cranes: CraneConfig[] = career ? career.state.cranes.map((c) => career.craneConfig(c.craneId)) : [...CRANE_PRESETS];
   const [craneId, setCraneId] = useState(career ? career.state.activeCraneId : CRANE_PRESETS[2].id);
   const [conditions, setConditions] = useState<ShiftConditions>(() => career?.state.mode === 'free'
-    ? { startHour: DEFAULT_CONDITIONS.startHour, weather: career.state.freePlay.weather as ShiftConditions['weather'] }
-    : { ...DEFAULT_CONDITIONS, ...conditionsFromUrl() });
+    ? { startHour: DEFAULT_CONDITIONS.startHour, weather: career.state.freePlay.weather as ShiftConditions['weather'], difficulty: currentDifficulty(career) }
+    : { ...DEFAULT_CONDITIONS, difficulty: currentDifficulty(career), ...conditionsFromUrl() });
+  const difficulty = getDifficulty(conditions.difficulty);
+  const pickDifficulty = (id: DifficultyId) => {
+    setConditions({ ...conditions, difficulty: id });
+    setCurrentDifficulty(career, id);
+  };
   const pick = (id: string) => {
     setCraneId(id);
     career?.setActiveCrane(id);
@@ -138,6 +144,18 @@ function BerthSetup({ career, onStart, onBack }: { career: CareerSystem | null; 
           ))}
         </div>
         {career && career.state.cranes.length === 1 && <p className="setup-hint">Earn money to fit upgrades or buy a newer crane in the Crane Workshop.</p>}
+        <h2>Difficulty</h2>
+        <div className="setup-chips" role="radiogroup" aria-label="Difficulty">
+          {DIFFICULTIES.map((d) => (
+            <button key={d.id} role="radio" aria-checked={d.id === difficulty.id} className={`chip ${d.id === difficulty.id ? 'on' : ''}`} onClick={() => pickDifficulty(d.id)}>
+              {d.label}
+            </button>
+          ))}
+        </div>
+        <p className="setup-hint">
+          {difficulty.summary}
+          {career ? ` ${payNote(difficulty.payScale)}.` : ''}
+        </p>
         <h2>Shift start</h2>
         <div className="setup-chips" role="radiogroup" aria-label="Shift start">
           {START_TIMES.map((t) => (
@@ -231,6 +249,13 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
     // eslint-disable-next-line react-hooks/exhaustive-deps -- conditions only seed a new shift
   }, [craneId, scenario]);
 
+  // Difficulty changed in Settings mid-shift: the crane follows at once (pay already does).
+  const [liveDifficulty, setLiveDifficulty] = useState(conditions.difficulty);
+  useEffect(() => onDifficultyChange((d) => {
+    runtime?.sim.setDifficulty(d);
+    setLiveDifficulty(d);
+  }), [runtime]);
+
   useEffect(() => {
     runtime?.setPaused(menuOpen || paused || !!fineTicket);
   }, [runtime, menuOpen, paused, fineTicket?.id]);
@@ -302,7 +327,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
 
       <header className="topbar">
         <div className="brand">
-          PORT ARDEN <span>Berth 2 · {runtime?.ops.plan.identity.name}</span>
+          PORT ARDEN <span>Berth 2 · {runtime?.ops.plan.identity.name} · {getDifficulty(liveDifficulty).label}</span>
         </div>
         <div className="seg">
           {(runtime?.cameraModes ?? (['cab', 'orbit', 'side'] as CameraMode[])).map((m) => (

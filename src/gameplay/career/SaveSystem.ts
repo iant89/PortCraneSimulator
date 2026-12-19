@@ -2,6 +2,7 @@ import { canonicalCraneId, CRANE_MODELS, getCategory, STARTING_CRANE, UPGRADE_CA
 import { emptyStats, newCareer, type CareerDifficulty, type CareerMode, type CareerFine, type CareerRecord, type CareerState, type CareerStats, type OwnedCrane } from './CareerSystem';
 import type { CallProgress } from '../cargo/ShipOperations';
 import type { LedgerEntry, LedgerKind, LedgerTotals } from './ShiftLedger';
+import { DEFAULT_DIFFICULTY, isDifficultyId } from '../difficulty/Difficulty';
 import { VIOLATION_LABEL, type SafetyViolationKind } from '../safety/SafetySystem';
 import vesselData from '../data/vessels.json';
 
@@ -160,7 +161,8 @@ export const sanitizeCareer = (raw: unknown): CareerState | null => {
   if (!cranes.some((c) => c.craneId === STARTING_CRANE)) cranes.unshift({ craneId: STARTING_CRANE, upgrades: {}, acquiredAt: fresh.createdAt });
   const activeId = typeof raw.activeCraneId === 'string' ? canonicalCraneId(raw.activeCraneId) : '';
   const active = cranes.some((c) => c.craneId === activeId) ? activeId : cranes[0].craneId;
-  const difficulty: CareerDifficulty = raw.difficulty === 'easy' || raw.difficulty === 'hard' ? raw.difficulty : 'normal';
+  // Careers made before the four difficulty levels saved 'normal': that is Medium now.
+  const difficulty: CareerDifficulty = isDifficultyId(raw.difficulty) ? raw.difficulty : DEFAULT_DIFFICULTY;
   const mode: CareerMode = raw.mode === 'free' ? 'free' : 'campaign';
   const freeRaw = isObj(raw.freePlay) ? raw.freePlay : {};
   const freeCrane = typeof freeRaw.craneId === 'string' ? canonicalCraneId(freeRaw.craneId) : fresh.freePlay.craneId;

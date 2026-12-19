@@ -16,11 +16,13 @@ export interface SandboxEnvironment {
   weatherWind: boolean;
 }
 import { Group, Panel, Select, Slider } from '../../ui/components/Panel';
+import { DIFFICULTIES, getDifficulty, type DifficultyId } from '../../gameplay/difficulty/Difficulty';
 
 export interface SandboxSettings {
   craneId: string;
   crane: CraneConfig;
   antiSwayLevel: AntiSwayLevel;
+  difficulty: DifficultyId;
   containerTypeId: string;
   grossMass: number;
   centreOfPressureOffset: number;
@@ -36,6 +38,7 @@ export interface ControlPanelProps {
   onCrane: (id: string) => void;
   onCraneParam: (mutate: (c: CraneConfig) => void) => void;
   onAntiSway: (level: AntiSwayLevel) => void;
+  onDifficulty: (id: DifficultyId) => void;
   onContainer: (patch: Partial<Pick<SandboxSettings, 'containerTypeId' | 'grossMass' | 'centreOfPressureOffset'>>) => void;
   onCableLength: (len: number) => void;
   onHang: () => void;
@@ -102,6 +105,11 @@ export function ControlPanel(p: ControlPanelProps) {
           options={ANTI_SWAY_LEVELS.map((l) => ({ value: l.level, label: `L${l.level}: ${l.name}` }))}
           onChange={(v) => p.onAntiSway(v as AntiSwayLevel)}
         />
+      </Group>
+
+      <Group title="Difficulty">
+        <Select label="Level" value={s.difficulty} options={DIFFICULTIES.map((d) => ({ value: d.id, label: d.label }))} onChange={(v) => p.onDifficulty(v as DifficultyId)} />
+        <p className="note">{getDifficulty(s.difficulty).summary}</p>
       </Group>
 
       <Group title="Container">

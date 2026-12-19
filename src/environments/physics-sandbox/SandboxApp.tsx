@@ -8,6 +8,7 @@ import { getCranePreset, CRANE_PRESETS } from '../../gameplay/crane/cranePresets
 import { cloneCraneConfig, validateCraneConfig, type AntiSwayLevel, type CraneConfig } from '../../gameplay/crane/CraneConfig';
 import { getContainerType, type ContainerInstance } from '../../gameplay/cargo/ContainerTypes';
 import { DEFAULT_WIND, type WindSettings } from '../../gameplay/environment/WindSystem';
+import type { DifficultyId } from '../../gameplay/difficulty/Difficulty';
 import type { RendererPreference } from '../../engine/rendering/createRenderer';
 import type { CameraMode } from './SandboxScene';
 import { CAMERA_LABELS } from '../shared/CraneScene';
@@ -30,6 +31,8 @@ const initialSettings = (): SandboxSettings => {
     craneId: crane.id,
     crane,
     antiSwayLevel: crane.antiSwayLevel,
+    // The sandbox starts on the unmodified simulation.
+    difficulty: url.difficulty ?? 'hard',
     containerTypeId: '40GP',
     grossMass: 22000,
     centreOfPressureOffset: 0.4,
@@ -70,6 +73,7 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
     const s = initialSettings();
     const rt = new SandboxRuntime(s.crane, containerFrom(s));
     rt.setWind(s.wind);
+    rt.sim.setDifficulty(s.difficulty);
     rt.setEnvironment({ startHour: s.environment.hour, weather: s.environment.weather, clockRunning: s.environment.clockRunning, driveWind: s.environment.weatherWind });
     rt.mount(canvas.current!, rendererPreference()).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     const unsub = rt.subscribe(setTelemetry);
@@ -105,6 +109,11 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
   const onAntiSway = (level: AntiSwayLevel) => {
     runtime?.setAntiSwayLevel(level);
     update({ antiSwayLevel: level });
+  };
+
+  const onDifficulty = (id: DifficultyId) => {
+    runtime?.sim.setDifficulty(id);
+    update({ difficulty: id });
   };
 
   const onContainer = (patch: Partial<Pick<SandboxSettings, 'containerTypeId' | 'grossMass' | 'centreOfPressureOffset'>>) => {
@@ -226,6 +235,7 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
             onCrane={onCrane}
             onCraneParam={onCraneParam}
             onAntiSway={onAntiSway}
+            onDifficulty={onDifficulty}
             onContainer={onContainer}
             onCableLength={(v) => update({ targetCableLength: v })}
             onHang={() => runtime?.hangAt(settings.targetCableLength)}

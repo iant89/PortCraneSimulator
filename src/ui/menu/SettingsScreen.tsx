@@ -6,7 +6,7 @@ import type { ControlSettings } from '../../gameplay/input/controlSettings';
 import { factoryBindings, type AudioSettings, type UserSettings } from './settingsStore';
 import { useMenuNav } from './useMenuNav';
 import { CranePreview } from './CranePreview';
-import { DEFAULT_DIFFICULTY, DIFFICULTIES, getDifficulty, payNote, type DifficultyId } from '../../gameplay/difficulty/Difficulty';
+import { DEFAULT_DIFFICULTY, DIFFICULTIES, getDifficulty, payNote, payTag, type DifficultyId } from '../../gameplay/difficulty/Difficulty';
 
 export type SettingsTab = 'gameplay' | 'graphics' | 'audio' | 'controls' | 'accessibility';
 const TABS: Array<{ id: SettingsTab; label: string }> = [
@@ -162,7 +162,7 @@ export function SettingsScreen({ tab, onTab, settings, onChange, onBack, inGame,
 
       <div className="settings-body" ref={body} key={tab}>
         {tab === 'gameplay' && <Section title="Difficulty">
-          <Choice<DifficultyId> label="Difficulty" hint={`${getDifficulty(difficulty).summary}${hasCareer ? ` ${payNote(getDifficulty(difficulty).payScale)} on this career.` : ''}`} value={difficulty} options={DIFFICULTIES.map((d) => ({ id: d.id, label: d.label }))} onChange={(d) => onDifficulty?.(d)} />
+          <Choice<DifficultyId> label="Difficulty" hint={`${getDifficulty(difficulty).summary}${hasCareer ? ` ${payNote(difficulty)}.` : ''}`} value={difficulty} options={DIFFICULTIES.map((d) => ({ id: d.id, label: hasCareer && payTag(d.id) ? `${d.label} (${payTag(d.id)})` : d.label }))} onChange={(d) => onDifficulty?.(d)} />
           <p className="note">The wind blows the same at every level; the level sets how hard it pushes the spreader, how much help you get with swing and alignment, and the pay rate.{inGame ? ' A change applies straight away.' : ''}</p>
         </Section>}
 

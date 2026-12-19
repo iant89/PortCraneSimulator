@@ -46,8 +46,25 @@ export const REALISTIC: DifficultyLevel = getDifficulty('hard');
 /** Fine-control curve: small deflections give finer speeds, full deflection is unchanged. */
 export const applyExpo = (x: number, expo: number): number => (expo <= 0 ? x : (1 - expo) * x + expo * x * x * x);
 
-/** "Standard pay", "−25% pay", "+45% pay". */
-export const payNote = (scale: number): string => (scale === 1 ? 'Standard pay' : `${scale > 1 ? '+' : '−'}${Math.round(Math.abs(scale - 1) * 100)}% pay`);
+/** How much more a level pays than the level below it, %, rounded (null for the easiest level). */
+export const payStep = (id: DifficultyId): number | null => {
+  const i = DIFFICULTIES.findIndex((d) => d.id === id);
+  if (i <= 0) return null;
+  return Math.round((DIFFICULTIES[i].payScale / DIFFICULTIES[i - 1].payScale - 1) * 100);
+};
+
+/** Short tag for a level's button: "+21%" (empty for the easiest level). */
+export const payTag = (id: DifficultyId): string => {
+  const step = payStep(id);
+  return step === null ? '' : `+${step}%`;
+};
+
+/** "Base pay rate" for the easiest level, else e.g. "Pays 21% more than Hard". */
+export const payNote = (id: DifficultyId): string => {
+  const i = DIFFICULTIES.findIndex((d) => d.id === id);
+  const step = payStep(id);
+  return step === null ? 'Base pay rate' : `Pays ${step}% more than ${DIFFICULTIES[i - 1].label}`;
+};
 
 /** `?difficulty=easy|medium|hard|professional`. */
 export const difficultyFromUrl = (search = typeof window === 'undefined' ? '' : window.location.search): DifficultyId | null => {

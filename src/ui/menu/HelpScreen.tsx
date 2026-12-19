@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useMenuNav } from './useMenuNav';
 import { UPGRADES } from '../../gameplay/career/CraneCatalogue';
+import { DIFFICULTIES, payStep } from '../../gameplay/difficulty/Difficulty';
 
 export interface HelpScreenProps {
   onBack: () => void;
@@ -56,7 +57,7 @@ export function HelpScreen({ onBack, tour = false, onStartTour }: HelpScreenProp
         <section>
           <h3>Fines and your career record</h3>
           <p>A safety fine appears as a handwritten ticket. Pay it now to clear it without a permanent mark, or ignore it. An ignored fine triples after three days and permanently marks your career record.</p>
-          <p>Each permanent mark reduces subsequent positive pay by 2%, up to a 50% reduction. Difficulty also affects pay: Easy 75%, Medium 100%, Hard 120%, Professional 145%. Easy and Medium soften the wind on the load and help with swing and alignment; Hard is the crane as built; Professional adds stronger gusts and tighter twistlock cones.</p>
+          <p>Each permanent mark reduces subsequent positive pay by 2%, up to a 50% reduction. Difficulty also affects pay: each level pays more than the one below it ({DIFFICULTIES.slice(1).map((d) => `${d.label} ${payStep(d.id)}% more than ${DIFFICULTIES[DIFFICULTIES.indexOf(d) - 1].label}`).join(', ')}). Easy and Medium soften the wind on the load and help with swing and alignment; Hard is the crane as built; Professional adds stronger gusts and tighter twistlock cones.</p>
         </section>
         <section>
           <h3>Modes and saves</h3>

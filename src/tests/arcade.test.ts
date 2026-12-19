@@ -112,6 +112,18 @@ describe('Arcade Rush', () => {
     for (const t of g.trucks.filter((x) => x.state === 'WAITING')) expect(Math.abs(t.z - (g.bayZ(g.activeBay) + t.offset))).toBeLessThan(0.5);
   });
 
+  it('never swings: the spreader hangs plumb under the trolley through hard starts and stops', () => {
+    const g = newGame();
+    for (let t = 0; t < 2; t += DT) {
+      const input = t < 1 ? { ...NEUTRAL_INPUT, trolleyVertical: -1, trolleyHorizontal: 1 } : NEUTRAL_INPUT;
+      g.step(DT, input);
+      const r = g.renderState();
+      expect(r.spreaderPosition.x).toBeCloseTo(r.trolleyPosition, 6);
+      expect(r.spreaderPosition.z).toBeCloseTo(r.gantryPosition, 6);
+      expect(r.spreaderRotation.w).toBe(1);
+    }
+  });
+
   it('never lets the spreader sink into the cargo, and blocks a box swung into a stack', () => {
     const g = newGame(5);
     run(g, 2, () => ({ ...NEUTRAL_INPUT, hoist: -1, trolleyHorizontal: 0 }), (e) => e.some((x) => x.type === 'GRAB'));

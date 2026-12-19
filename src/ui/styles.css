@@ -2845,6 +2845,7 @@ button {
 @media (max-width: 600px) {
   .arcade-hint { bottom: 210px; font-size: 13px; }
   .arcade-multi { min-width: 100px; }
+}
 
 /* Portrait phones: the radio sits under the HUD, left of the cab switches, clear of the job card. */
 @media (max-width: 500px) and (orientation: portrait) {
@@ -2870,6 +2871,12 @@ button {
   font-size: 12px;
   letter-spacing: 0.08em;
 }
+.arcade-multi {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.arcade-multi .arcade-heat { align-self: stretch; }
 .arcade-fire {
   display: block;
   font-weight: 800;

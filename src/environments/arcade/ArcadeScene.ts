@@ -105,9 +105,6 @@ export class ArcadeScene extends BerthScene {
   }
 
   private buildRowMarker(): void {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), glowMaterial(0x6fe3ff, 0.07));
-    beam.name = 'beam';
-    this.rowMarker.add(beam);
     const chevMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x6fe3ff).multiplyScalar(2.2), toneMapped: false, fog: false, transparent: true, opacity: 0.9 });
     for (let i = 0; i < 3; i++) {
       const c = new THREE.Mesh(new THREE.ConeGeometry(1.6, 2.2, 3), chevMat);
@@ -156,12 +153,12 @@ export class ArcadeScene extends BerthScene {
         const x = g.ops.geometry.centreX;
         for (let i = 0; i < 6; i++) {
           fx.later(i * 0.22, () => {
-            const at = { x: x + rand(-12, 12), y: rand(28, 40), z: z + rand(-10, 10) };
+            const at = { x: x + rand(-10, 6), y: rand(18, 28), z: z + rand(-9, 9) };
             const pal = FIREWORKS[i % FIREWORKS.length];
             fx.burst(at, { count: 110, palette: pal, speed: [9, 16], up: 0, life: [1, 1.7], size: [0.25, 0.4], gravity: 5, drag: 1.2, stretch: 0.04, glow: 3 });
           });
           // Rocket trails up to each burst.
-          fx.later(i * 0.22 - 0.01 < 0 ? 0 : i * 0.22 - 0.01, () => fx.burst({ x: x + rand(-12, 12), y: 12, z: z + rand(-6, 6) }, { count: 14, palette: [0xffffff, 0xffd8a0], speed: [14, 22], up: 6, life: [0.4, 0.7], size: [0.1, 0.16], gravity: 2, stretch: 0.05, glow: 3 }));
+          fx.later(i * 0.22, () => fx.burst({ x: x + rand(-10, 6), y: 10, z: z + rand(-6, 6) }, { count: 14, palette: [0xffffff, 0xffd8a0], speed: [14, 22], up: 6, life: [0.4, 0.7], size: [0.1, 0.16], gravity: 2, stretch: 0.05, glow: 3 }));
         }
         break;
       }
@@ -196,13 +193,9 @@ export class ArcadeScene extends BerthScene {
       m.scale.set(d.width + 0.15, d.height + 0.15, d.length + 0.15);
       (m.material as THREE.MeshBasicMaterial).opacity = 0.08 + 0.1 * pulse;
     });
-    // A beam over the row, and chevrons when the crane is somewhere else.
+    // Chevrons over the row when the crane is somewhere else.
     const geo = g.ops.geometry;
     const z = g.bayZ(g.activeBay);
-    const beam = this.rowMarker.getObjectByName('beam') as THREE.Mesh;
-    beam.scale.set(geo.beam, 60, 13);
-    beam.position.set(geo.centreX, 30, z);
-    (beam.material as THREE.MeshBasicMaterial).opacity = 0.03 + 0.04 * pulse;
     const away = Math.abs(state.gantryPosition - z) > 7;
     for (let i = 0; i < 3; i++) {
       const c = this.rowMarker.getObjectByName(`chev${i}`)!;

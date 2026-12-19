@@ -120,7 +120,7 @@ export class ArcadeGame {
     this.cfg = options.config ?? ARCADE_CONFIG;
     const seed = options.seed ?? Math.floor(Math.random() * 100000);
     this.rng = new SeededRandom(seed * 13 + 5);
-    const vessel = getVesselClass(options.vesselClassId ?? 'regional-carrier');
+    const vessel = getVesselClass(options.vesselClassId ?? 'coastal-feeder');
     const plan = generatePortCall(vessel, new VesselGeometry(vessel, BERTH_PLACEMENT), { seed, importShare: 0.3, exports: 0, hatchWorkBays: 0 });
     this.crane = cloneCraneConfig(options.crane);
     this.ops = new ShipOperations(plan, this.crane);

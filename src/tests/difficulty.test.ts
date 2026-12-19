@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { container, makeSim, runFor } from './helpers';
-import { applyExpo, DIFFICULTIES, difficultyFromUrl, getDifficulty } from '../gameplay/difficulty/Difficulty';
+import { applyExpo, DIFFICULTIES, difficultyFromUrl, getDifficulty, payNote, payStep, payTag } from '../gameplay/difficulty/Difficulty';
 import { getCraneGeneration } from '../gameplay/crane/cranePresets';
 import { ShiftLedger } from '../gameplay/career/ShiftLedger';
 import { parseSave } from '../gameplay/career/SaveSystem';
@@ -104,5 +104,16 @@ describe('Test P: difficulty levels', () => {
     expect(parseSave(save('professional'))?.career.difficulty).toBe('professional');
     // Careers saved before the four levels said 'normal': that is Medium now.
     expect(parseSave(save('normal'))?.career.difficulty).toBe('medium');
+  });
+
+  it('labels each level with how much more it pays than the level below', () => {
+    expect(payStep('easy')).toBeNull();
+    expect(payStep('medium')).toBe(33);
+    expect(payStep('hard')).toBe(20);
+    expect(payStep('professional')).toBe(21);
+    expect(payNote('easy')).toBe('Base pay rate');
+    expect(payNote('professional')).toBe('Pays 21% more than Hard');
+    expect(payTag('medium')).toBe('+33%');
+    expect(payTag('easy')).toBe('');
   });
 });

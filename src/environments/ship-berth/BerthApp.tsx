@@ -19,7 +19,7 @@ import { MenuBackground } from '../../ui/menu/MenuBackground';
 import { TurnaroundPanel } from '../../ui/components/TurnaroundPanel';
 import { AscConsole } from '../../ui/components/AscConsole';
 import { conditionsFromUrl, currentDifficulty, DEFAULT_CONDITIONS, onDifficultyChange, setCurrentDifficulty, START_TIMES, WEATHER_MODES, type ShiftConditions } from '../shared/conditions';
-import { DIFFICULTIES, getDifficulty, payNote, type DifficultyId } from '../../gameplay/difficulty/Difficulty';
+import { DIFFICULTIES, getDifficulty, payNote, payTag, type DifficultyId } from '../../gameplay/difficulty/Difficulty';
 import { FineTicket } from '../../ui/components/FineTicket';
 import { MenuIcon } from '../../ui/components/Icons';
 
@@ -149,12 +149,13 @@ function BerthSetup({ career, onStart, onBack }: { career: CareerSystem | null; 
           {DIFFICULTIES.map((d) => (
             <button key={d.id} role="radio" aria-checked={d.id === difficulty.id} className={`chip ${d.id === difficulty.id ? 'on' : ''}`} onClick={() => pickDifficulty(d.id)}>
               {d.label}
+              {career && payTag(d.id) && <small className="chip-tag"> {payTag(d.id)}</small>}
             </button>
           ))}
         </div>
         <p className="setup-hint">
           {difficulty.summary}
-          {career ? ` ${payNote(difficulty.payScale)}.` : ''}
+          {career ? ` ${payNote(difficulty.id)}.` : ''}
         </p>
         <h2>Shift start</h2>
         <div className="setup-chips" role="radiogroup" aria-label="Shift start">

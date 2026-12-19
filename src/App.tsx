@@ -4,18 +4,21 @@ import { BerthApp } from './environments/ship-berth/BerthApp';
 import { ArcadeApp } from './environments/arcade/ArcadeApp';
 import { MenuBackground } from './ui/menu/MenuBackground';
 import { MainMenu } from './ui/menu/MainMenu';
+import { ContinueCareerScreen } from './ui/menu/ContinueCareerScreen';
+import { NewCareerScreen } from './ui/menu/NewCareerScreen';
+import { HelpScreen } from './ui/menu/HelpScreen';
 import { PauseMenu } from './ui/menu/PauseMenu';
 import { SettingsScreen, type SettingsTab } from './ui/menu/SettingsScreen';
 import { applySettings, loadSettings, saveSettings, type UserSettings } from './ui/menu/settingsStore';
-import { WorkshopScreen, credits } from './ui/career/WorkshopScreen';
+import { WorkshopScreen, usd } from './ui/career/WorkshopScreen';
 import { CareerStatsScreen } from './ui/career/CareerStatsScreen';
-import { CareerSystem, newCareer } from './gameplay/career/CareerSystem';
-import { isResumable, SaveSystem, type ShiftRecord } from './gameplay/career/SaveSystem';
+import { CareerSystem, careerFromSetup, newCareer, type CareerSetup } from './gameplay/career/CareerSystem';
+import { SaveSystem, type ShiftRecord } from './gameplay/career/SaveSystem';
 import { DebugMenu } from './ui/debug/DebugMenu';
 import { DebugStats } from './ui/debug/DebugStats';
 import { factoryConfig } from './gameplay/career/CraneCatalogue';
 
-type Route = 'main' | 'sandbox' | 'berth' | 'arcade' | 'workshop' | 'stats';
+type Route = 'main' | 'continue' | 'new-career' | 'help' | 'sandbox' | 'berth' | 'arcade' | 'workshop' | 'stats';
 type Overlay = null | 'pause' | 'settings' | 'debug';
 
 // Apply stored graphics and key bindings before any renderer or input system is created.
@@ -25,14 +28,14 @@ const initialSettings = (): UserSettings => {
   return s;
 };
 
-/**
- * Top-level routing: main menu, career screens, game environments and the
- * pause/settings overlays. The physics sandbox stays a permanent
- * development environment (spec §32.3), reachable from the main menu.
- */
+/** Top-level routing for careers, game environments and menu overlays. */
 export function App() {
   const params = new URLSearchParams(window.location.search);
-  // `?start=berth` / `?start=sandbox` skips the main menu (development and browser tests).
+  const saves = useMemo(() => {
+    const system = new SaveSystem();
+    system.list(); // migrate the original single save before selecting a career
+    return system;
+  }, []);
   const [route, setRoute] = useState<Route>(() => {
     const start = params.get('start');
     return start === 'berth' || start === 'sandbox' || start === 'arcade' || start === 'workshop' || start === 'stats' ? start : 'main';
@@ -42,40 +45,50 @@ export function App() {
   const [settings, setSettings] = useState<UserSettings>(initialSettings);
   const [sceneKey, setSceneKey] = useState(0);
   const [settingsReturn, setSettingsReturn] = useState<'main' | 'pause'>('main');
-  // Where the debug menu returns to: the pause menu when opened from it, else straight back.
   const [debugFromPause, setDebugFromPause] = useState(false);
+  const [tour, setTour] = useState(false);
 
-  // Career and saves (spec §23.1, §25): loaded once, saved after every change.
-  const saves = useMemo(() => new SaveSystem(), []);
   const [career, setCareer] = useState<CareerSystem | null>(() => {
-    const f = saves.load();
-    if (f) return new CareerSystem(f.career);
-    // Deep links into career screens start a career.
+    const file = saves.load();
+    if (file) return new CareerSystem(file.career);
     const start = params.get('start');
+    // Deep links into a career shift/workshop start a career as before.
     if ((start === 'berth' && !params.has('call')) || start === 'workshop' || params.has('career')) {
-      const c = new CareerSystem(newCareer());
-      saves.save(c.state, null);
-      return c;
+      const created = new CareerSystem(newCareer());
+      saves.create(created.state, null);
+      return created;
     }
     return null;
   });
-  const [lastShift, setLastShift] = useState<ShiftRecord | null>(() => saves.load()?.shift ?? null);
+  const [activeSaveId, setActiveSaveId] = useState<string | null>(() => saves.currentSaveId);
   const [resume, setResume] = useState<ShiftRecord | null>(null);
+  const [saveCount, setSaveCount] = useState(() => saves.list().length);
   const [, refresh] = useState(0);
-  // URL quick starts (`?call=`) are practice unless `&career` asks for the saved career.
   const practiceQuickStart = params.has('call') && !params.has('career');
 
-  const persist = useCallback(() => {
-    if (career) saves.save(career.state, saves.load()?.shift ?? null);
+  const refreshSaves = useCallback(() => {
+    setSaveCount(saves.list().length);
     refresh((n) => n + 1);
-  }, [career, saves]);
+  }, [saves]);
 
-  const ensureCareer = (): CareerSystem => {
+  const persist = useCallback(() => {
+    if (!career) return;
+    let id = activeSaveId;
+    if (!id) {
+      id = saves.create(career.state, saves.load()?.shift ?? null);
+      setActiveSaveId(id);
+    } else saves.save(career.state, saves.load(id)?.shift ?? null, id);
+    refreshSaves();
+  }, [career, activeSaveId, saves, refreshSaves]);
+
+  const ensureCareer = (setup?: CareerSetup): CareerSystem => {
     if (career) return career;
-    const c = new CareerSystem(newCareer());
-    saves.save(c.state, null);
-    setCareer(c);
-    return c;
+    const created = new CareerSystem(setup ? careerFromSetup(setup) : newCareer());
+    const id = saves.create(created.state, null);
+    setActiveSaveId(id);
+    setCareer(created);
+    refreshSaves();
+    return created;
   };
 
   const change = useCallback((s: UserSettings) => {
@@ -87,7 +100,15 @@ export function App() {
   const inGame = route === 'sandbox' || route === 'berth' || route === 'arcade';
   const menuOpen = inGame && overlay !== null;
   const closeDebug = () => setOverlay(debugFromPause ? 'pause' : null);
-  const debugMenu = <DebugMenu career={career} onCareerChange={(c) => { saves.save(c.state, saves.load()?.shift ?? null); refresh((n) => n + 1); }} ensureCareer={ensureCareer} onBack={closeDebug} />;
+  const debugMenu = <DebugMenu career={career} onCareerChange={(c) => {
+    setCareer(c);
+    if (activeSaveId) saves.save(c.state, saves.load(activeSaveId)?.shift ?? null, activeSaveId);
+    else {
+      const id = saves.create(c.state, null);
+      if (id) setActiveSaveId(id);
+    }
+    refreshSaves();
+  }} ensureCareer={() => ensureCareer()} onBack={closeDebug} />;
 
   useEffect(() => {
     if (!inGame) return;
@@ -99,7 +120,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [inGame, debugFromPause]);
 
-  // Backtick opens or closes the debug menu from anywhere (not while typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Backquote' || e.defaultPrevented) return;
@@ -117,8 +137,19 @@ export function App() {
     setOverlay(null);
     setRoute('main');
     setResume(null);
-    // A shift saves as it goes: pick up what it left.
-    setLastShift(saves.load()?.shift ?? null);
+    setTour(false);
+    refreshSaves();
+  };
+
+  const openSave = (id: string, destination: 'berth' | 'workshop' | 'stats' = 'berth') => {
+    const file = saves.load(id);
+    if (!file) return;
+    saves.activate(id);
+    setActiveSaveId(id);
+    setCareer(new CareerSystem(file.career));
+    setResume(file.shift);
+    setOverlay(null);
+    setRoute(destination);
   };
 
   const openSettings = (t: SettingsTab, from: 'main' | 'pause') => {
@@ -127,82 +158,79 @@ export function App() {
     setOverlay('settings');
   };
   const closeSettings = () => setOverlay(settingsReturn === 'pause' ? 'pause' : null);
-
-  const settingsScreen = (
-    <SettingsScreen tab={tab} onTab={setTab} settings={settings} onChange={change} onBack={closeSettings} inGame={inGame} />
-  );
+  const settingsScreen = <SettingsScreen tab={tab} onTab={setTab} settings={settings} onChange={change} onBack={closeSettings} inGame={inGame} craneId={career?.state.activeCraneId} />;
 
   const active = career ? factoryConfig(career.state.activeCraneId) : null;
-  const careerLine = career && active ? `${credits(career.balance)} · Gen ${active.generation} ${active.name}` : null;
-  const clock = (h: number) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
-  const continueHint = isResumable(lastShift)
-    ? `Back to ${lastShift.vessel || 'your ship'} · ${lastShift.progress.discharged.length + lastShift.progress.loaded.length} moves done · ${clock(lastShift.startHour)}`
-    : lastShift ? `Next ship after ${lastShift.vessel || 'your last call'} · ${String(Math.floor(lastShift.startHour)).padStart(2, '0')}:${String(Math.floor((lastShift.startHour % 1) * 60)).padStart(2, '0')}` : 'Back to the berth';
-
+  const careerLine = career && active ? `${usd(career.balance)} · Gen ${active.generation} ${active.name}` : null;
   const berthCareer = practiceQuickStart ? null : career;
+
+  const createCareer = (setup: CareerSetup) => {
+    const created = new CareerSystem(careerFromSetup(setup));
+    const id = saves.create(created.state, null);
+    setActiveSaveId(id);
+    setCareer(created);
+    setResume(null);
+    setOverlay(null);
+    setTour(setup.guidedTour);
+    setRoute(setup.guidedTour ? 'help' : 'berth');
+    refreshSaves();
+  };
 
   return (
     <>
       {route === 'sandbox' && <SandboxApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} />}
       {route === 'arcade' && <ArcadeApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} onExit={goMain} />}
-      {route === 'berth' && (
-        <BerthApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} onExit={goMain} career={berthCareer} saves={saves} resume={resume} />
-      )}
+      {route === 'berth' && <BerthApp key={sceneKey} menuOpen={menuOpen} onOpenMenu={() => setOverlay('pause')} onExit={goMain} career={berthCareer} saves={saves} resume={resume} />}
 
       {!inGame && (
         <div className="menu-root">
           <MenuBackground />
-          {overlay === 'debug' ? (
-            debugMenu
-          ) : overlay === 'settings' ? (
-            settingsScreen
+          {overlay === 'debug' ? debugMenu : overlay === 'settings' ? settingsScreen : route === 'continue' ? (
+            <ContinueCareerScreen
+              saves={saves}
+              onBack={goMain}
+              onOpen={(id) => openSave(id, 'berth')}
+              onWorkshop={(id) => openSave(id, 'workshop')}
+              onStats={(id) => openSave(id, 'stats')}
+              onChanged={() => {
+                const file = saves.load();
+                if (file) {
+                  setActiveSaveId(saves.currentSaveId);
+                  setCareer(new CareerSystem(file.career));
+                } else {
+                  setCareer(null);
+                  setActiveSaveId(null);
+                }
+                refreshSaves();
+              }}
+              onAllDeleted={() => { setCareer(null); setActiveSaveId(null); goMain(); }}
+            />
+          ) : route === 'new-career' ? <NewCareerScreen onBack={goMain} onCreate={createCareer} /> : route === 'help' ? (
+            <HelpScreen tour={tour} onBack={goMain} onStartTour={() => { setTour(false); setRoute('berth'); }} />
           ) : route === 'workshop' && career ? (
             <WorkshopScreen career={career} onChange={persist} onBack={goMain} />
           ) : route === 'stats' ? (
             <CareerStatsScreen
               career={career}
               saves={saves}
-              onNewCareer={() => {
-                const c = new CareerSystem(newCareer());
-                saves.save(c.state, null);
-                setCareer(c);
-                setLastShift(null);
-              }}
+              onNewCareer={() => setRoute('new-career')}
               onImported={() => {
-                const f = saves.load();
-                setCareer(f ? new CareerSystem(f.career) : null);
-                setLastShift(f?.shift ?? null);
+                const file = saves.load();
+                setCareer(file ? new CareerSystem(file.career) : null);
+                setActiveSaveId(saves.currentSaveId);
               }}
               onBack={goMain}
             />
           ) : (
             <MainMenu
+              hasSaves={saveCount > 0}
               careerLine={careerLine}
-              onStartShift={() => {
-                ensureCareer();
-                setResume(null);
-                setOverlay(null);
-                setRoute('berth');
-              }}
-              onContinue={
-                career
-                  ? () => {
-                      setResume(lastShift);
-                      setOverlay(null);
-                      setRoute('berth');
-                    }
-                  : null
-              }
-              continueHint={continueHint}
-              onUpgrades={() => {
-                ensureCareer();
-                setRoute('workshop');
-              }}
-              onArcade={() => { setOverlay(null); setRoute('arcade'); }}
-              onStats={() => setRoute('stats')}
-              onSandbox={() => { setOverlay(null); setRoute('sandbox'); }}
+              onContinue={() => setRoute('continue')}
+              onNewCareer={() => setRoute('new-career')}
               onSettings={() => openSettings('graphics', 'main')}
-              onControls={() => openSettings('controls', 'main')}
+              onHelp={() => { setTour(false); setRoute('help'); }}
+              onArcade={() => { setOverlay(null); setRoute('arcade'); }}
+              onSandbox={() => { setOverlay(null); setRoute('sandbox'); }}
             />
           )}
         </div>
@@ -212,8 +240,7 @@ export function App() {
         <PauseMenu
           onResume={() => setOverlay(null)}
           onRestart={() => {
-            // A resumed call restarts from its latest checkpoint, never an older one (moves already paid stay done).
-            if (resume) setResume(saves.load()?.shift ?? null);
+            if (resume) setResume(saves.load(activeSaveId ?? undefined)?.shift ?? null);
             setSceneKey((k) => k + 1);
             setOverlay(null);
           }}

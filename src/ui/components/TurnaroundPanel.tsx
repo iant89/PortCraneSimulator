@@ -1,7 +1,6 @@
 import type { TurnaroundReport } from '../../gameplay/cargo/TurnaroundReport';
 import type { PaySnapshot } from '../../environments/ship-berth/BerthRuntime';
-
-const cr = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(Math.round(n)).toLocaleString('en-GB')} cr`;
+import { usd } from '../../gameplay/career/money';
 
 /** The shift's pay slip: what the operator earned and was charged, by kind. */
 function PaySlip({ pay }: { pay: PaySnapshot }) {
@@ -22,18 +21,18 @@ function PaySlip({ pay }: { pay: PaySnapshot }) {
         .map(([k, v]) => (
           <div key={k} className={v < 0 ? 'debit' : ''}>
             <span>{k}</span>
-            <b>{cr(v)}</b>
+            <b>{usd(v)}</b>
           </div>
         ))}
       <div className="total">
         <span>Net for the shift</span>
-        <b>{cr(t.net)}</b>
+        <b>{usd(t.net)}</b>
       </div>
       <div className="balance">
         <span>
           Accuracy {t.measured ? Math.round((t.accurate / t.measured) * 100) : 0}% · balance
         </span>
-        <b>{cr(pay.balance)}</b>
+        <b>{usd(pay.balance)}</b>
       </div>
     </div>
   );
@@ -64,7 +63,7 @@ export function TurnaroundPanel({ report, pay, onNextVessel, onClose }: { report
     ['HATCH CYCLES', String(s.hatchCycles), ''],
     ['COLLISIONS', String(s.collisions), s.collisions ? 'warn' : 'ok'],
     ['DAMAGED', String(s.damaged), s.damaged ? 'bad' : 'ok'],
-    ['SAFETY', s.safetyViolations ? `${s.safetyViolations} · ${s.safetyFines.toLocaleString('en-GB')} cr` : 'Clean', s.safetyViolations ? (s.safetyFines ? 'bad' : 'warn') : 'ok'],
+    ['SAFETY', s.safetyViolations ? `${s.safetyViolations} · ${usd(s.safetyFines)}` : 'Clean', s.safetyViolations ? (s.safetyFines ? 'bad' : 'warn') : 'ok'],
   ];
   return (
     <div className="turnaround-card" role="dialog" aria-label="Turnaround complete">

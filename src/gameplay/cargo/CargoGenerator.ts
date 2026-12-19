@@ -54,6 +54,8 @@ export interface PortCallPlan {
 
 export interface PortCallOptions {
   seed?: number;
+  /** Port where this call takes place; defaults to Port Arden for old scenarios. */
+  portCode?: string;
   /** Share of arrival cargo discharged here, 0..1. */
   importShare?: number;
   /** Number of export containers staged on the quay. */
@@ -131,10 +133,12 @@ export const generatePortCall = (vessel: VesselClass, geometry: VesselGeometry, 
   const importShare = options.importShare ?? 0.18;
   const maxGross = options.maxGrossMass ?? 30000;
   const serials = new SerialSource(rng);
-  const port = PORTS[0];
-  const rotation = PORTS.slice(1, 4);
+  const requestedPort = PORTS.findIndex((p) => p.code === options.portCode);
+  const selectedPortIndex = requestedPort < 0 ? 0 : requestedPort;
+  const port = PORTS[selectedPortIndex];
+  const rotation = Array.from({ length: 3 }, (_, i) => PORTS[(selectedPortIndex + i + 1) % PORTS.length]);
   const allPorts = [port, ...rotation];
-  const origins = PORTS.slice(4);
+  const origins = PORTS.filter((p) => !allPorts.some((other) => other.code === p.code));
   const identity: VesselIdentity = {
     name: `MV ${pick(rng, vesselData.vesselNames)}`.toUpperCase(),
     imo: `IMO ${9100000 + Math.floor(rng.next() * 899999)}`,

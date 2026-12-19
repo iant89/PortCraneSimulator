@@ -3242,6 +3242,7 @@ button {
 @media (max-width: 600px) {
   .arcade-hint { bottom: 210px; font-size: 13px; }
   .arcade-multi { min-width: 100px; }
+}
 
 /* Portrait phones: the radio sits under the HUD, left of the cab switches, clear of the job card. */
 @media (max-width: 500px) and (orientation: portrait) {
@@ -3255,4 +3256,74 @@ button {
     transform: none;
     width: calc(100vw - 104px);
   }
+}
+
+/* Arcade Rush: flash and fire */
+.arcade-row {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(30, 140, 190, 0.55);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+.arcade-multi {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.arcade-multi .arcade-heat { align-self: stretch; }
+.arcade-fire {
+  display: block;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  color: #ffdd55;
+  text-shadow: 0 0 8px #ff6a00, 0 0 18px #ff3d00;
+  animation: arcade-blink 0.4s steps(2) infinite;
+}
+.arcade-multi.lvl3 b { text-shadow: 0 0 12px rgba(255, 176, 32, 0.7); }
+.arcade-multi.lvl4 b, .arcade-multi.lvl5 b { color: #ff7a1a; text-shadow: 0 0 14px #ff5a00, 0 0 30px rgba(255, 90, 0, 0.6); }
+.arcade-multi.lvl6 b, .arcade-multi.lvl7 b { color: #8fe3ff; text-shadow: 0 0 14px #3fb8ff, 0 0 34px #b48cff; animation: arcade-throb 0.35s ease-in-out infinite alternate; }
+.arcade-multi.lvl4 .arcade-heat div, .arcade-multi.lvl5 .arcade-heat div { background: linear-gradient(90deg, #ffdd55, #ff3d00); box-shadow: 0 0 10px #ff5a00; }
+.arcade-multi.lvl6 .arcade-heat div, .arcade-multi.lvl7 .arcade-heat div { background: linear-gradient(90deg, #8fe3ff, #b48cff); box-shadow: 0 0 12px #3fb8ff; }
+.arcade-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: arcade-flash 0.35s ease-out forwards;
+}
+.arcade-flash.drop { background: radial-gradient(circle at 50% 60%, rgba(120, 255, 180, 0.35), transparent 60%); }
+.arcade-flash.hot { background: radial-gradient(circle at 50% 50%, rgba(255, 200, 60, 0.45), transparent 65%); }
+.arcade-flash.level { background: radial-gradient(circle at 50% 30%, rgba(255, 176, 32, 0.4), transparent 60%); }
+.arcade-flash.row { background: rgba(255, 255, 255, 0.55); animation-duration: 0.6s; }
+.arcade-popup.row b {
+  font-size: 72px;
+  font-weight: 900;
+  background: linear-gradient(90deg, #ff4fd8, #ffd23a, #39ff88, #5fd0ff, #ff4fd8);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.6));
+  animation: arcade-shine 0.8s linear infinite;
+}
+.arcade-popup.row {
+  animation-duration: 2.2s;
+}
+.arcade-popup.row span {
+  font-size: 18px;
+}
+@keyframes arcade-flash {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes arcade-shine {
+  to { background-position: 200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arcade-flash, .arcade-fire, .arcade-popup.row b, .arcade-multi.lvl6 b, .arcade-multi.lvl7 b { animation: none; }
+  .arcade-flash { display: none; }
 }

@@ -10,7 +10,7 @@ import { isResumable, type SaveSystem, type ShiftRecord } from '../../gameplay/c
 import { factoryConfig } from '../../gameplay/career/CraneCatalogue';
 import type { CraneConfig } from '../../gameplay/crane/CraneConfig';
 import { PayTicker } from '../../ui/components/PayTicker';
-import { credits } from '../../ui/career/WorkshopScreen';
+import { usd } from '../../ui/career/WorkshopScreen';
 import { OperatorHud } from '../../ui/components/OperatorHud';
 import { OperatorControls } from '../../ui/components/OperatorControls';
 import { ManifestPanel } from '../../ui/components/ManifestPanel';
@@ -18,6 +18,8 @@ import { CrewPanel, SignalBadge } from '../../ui/components/CrewPanel';
 import { MenuBackground } from '../../ui/menu/MenuBackground';
 import { TurnaroundPanel } from '../../ui/components/TurnaroundPanel';
 import { conditionsFromUrl, DEFAULT_CONDITIONS, START_TIMES, WEATHER_MODES, type ShiftConditions } from '../shared/conditions';
+import { FineTicket } from '../../ui/components/FineTicket';
+import { MenuIcon } from '../../ui/components/Icons';
 
 const rendererPreference = (): RendererPreference => {
   const p = new URLSearchParams(window.location.search).get('renderer');
@@ -71,9 +73,9 @@ export function BerthApp(props: BerthAppProps) {
     // ?crane=sts-megamax (id prefix) or ?crane=gen4 (generation).
     const wanted = params.get('crane') ?? '__';
     const preset = CRANE_PRESETS.find((c) => c.id.startsWith(wanted) || `gen${c.generation}` === wanted) ?? CRANE_PRESETS[2];
-    return { scenario: quick, craneId: career ? career.state.activeCraneId : preset.id, conditions: { ...DEFAULT_CONDITIONS, ...conditionsFromUrl() } };
+    return { scenario: career ? { ...quick, options: { ...quick.options, portCode: career.state.portId } } : quick, craneId: career ? career.state.activeCraneId : preset.id, conditions: { ...DEFAULT_CONDITIONS, ...conditionsFromUrl() } };
   });
-  if (!setup) return <BerthSetup career={career} onStart={(scenario, craneId, conditions) => setSetup({ scenario, craneId, conditions })} onBack={props.onExit} />;
+  if (!setup) return <BerthSetup career={career} onStart={(scenario, craneId, conditions) => setSetup({ scenario: career ? { ...scenario, options: { ...scenario.options, portCode: career.state.portId } } : scenario, craneId, conditions })} onBack={props.onExit} />;
   return (
     <BerthShift
       key={`${setup.scenario.id}-${setup.scenario.options.seed}`}
@@ -97,11 +99,14 @@ const nextVessel = (s: BerthScenario): BerthScenario => {
 };
 
 function BerthSetup({ career, onStart, onBack }: { career: CareerSystem | null; onStart: (s: BerthScenario, craneId: string, conditions: ShiftConditions) => void; onBack?: () => void }) {
-  const [scenario, setScenario] = useState(BERTH_SCENARIOS[0]);
+  const availableScenarios = BERTH_SCENARIOS.filter((s) => !career || career.state.mode !== 'free' || career.state.freePlay.shipTypes.includes(s.vesselClassId));
+  const [scenario, setScenario] = useState(availableScenarios[0] ?? BERTH_SCENARIOS[0]);
   // Career: the cranes the operator owns. Practice (no career): every generation.
   const cranes: CraneConfig[] = career ? career.state.cranes.map((c) => career.craneConfig(c.craneId)) : [...CRANE_PRESETS];
   const [craneId, setCraneId] = useState(career ? career.state.activeCraneId : CRANE_PRESETS[2].id);
-  const [conditions, setConditions] = useState<ShiftConditions>(() => ({ ...DEFAULT_CONDITIONS, ...conditionsFromUrl() }));
+  const [conditions, setConditions] = useState<ShiftConditions>(() => career?.state.mode === 'free'
+    ? { startHour: DEFAULT_CONDITIONS.startHour, weather: career.state.freePlay.weather as ShiftConditions['weather'] }
+    : { ...DEFAULT_CONDITIONS, ...conditionsFromUrl() });
   const pick = (id: string) => {
     setCraneId(id);
     career?.setActiveCrane(id);
@@ -110,10 +115,10 @@ function BerthSetup({ career, onStart, onBack }: { career: CareerSystem | null; 
     <div className="menu-root">
       <MenuBackground />
       <main className="menu-main berth-setup screen-in">
-        <p className="menu-eyebrow">Port Arden · Berth 2{career ? ` · ${credits(career.balance)}` : ' · practice, no pay'}</p>
+        <p className="menu-eyebrow">Port Arden · Berth 2{career ? ` · ${usd(career.balance)}` : ' · practice, no pay'}</p>
         <h2>Port call</h2>
         <div className="setup-list" role="radiogroup" aria-label="Port call">
-          {BERTH_SCENARIOS.map((s) => (
+          {availableScenarios.map((s) => (
             <button key={s.id} role="radio" aria-checked={s.id === scenario.id} className={`setup-option ${s.id === scenario.id ? 'on' : ''}`} onClick={() => setScenario(s)}>
               <b>{s.label}</b>
               <span>{s.description}</span>
@@ -204,9 +209,11 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
   const [showCrew, setShowCrew] = useState(() => window.innerWidth > 900);
   const [error, setError] = useState<string | null>(null);
   const [reportClosed, setReportClosed] = useState(false);
+  const fineTicket = berth?.fines.find((fine) => fine.status === 'pending') ?? null;
 
   useEffect(() => {
     const crane: CraneConfig = career ? career.craneConfig(craneId) : getCranePreset(craneId);
+    if (career?.state.mode === 'free') crane.antiSwayLevel = Math.max(0, Math.min(4, Math.round(career.state.freePlay.swayAmount))) as CraneConfig['antiSwayLevel'];
     const base = scenario.id.replace(/-next$/, '');
     const rt = new BerthRuntime(crane, scenario, conditions, career ? { career, saves: saves ?? null, setup: { scenarioId: base, seed: scenario.options.seed ?? 1, craneId, startHour: conditions.startHour, weather: conditions.weather }, resume } : null);
     rt.mount(canvas.current!, rendererPreference()).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
@@ -224,8 +231,8 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
   }, [craneId, scenario]);
 
   useEffect(() => {
-    runtime?.setPaused(menuOpen || paused);
-  }, [runtime, menuOpen, paused]);
+    runtime?.setPaused(menuOpen || paused || !!fineTicket);
+  }, [runtime, menuOpen, paused, fineTicket?.id]);
 
   const onCameraChange = (mode: CameraMode) => {
     runtime?.setCameraMode(mode);
@@ -283,8 +290,8 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
           ))}
         </div>
         <div className="seg">
-          {onOpenMenu && <button onClick={onOpenMenu}>Menu</button>}
-          <button onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
+          {onOpenMenu && <button className="menu-control" onClick={onOpenMenu} aria-label="Open menu"><MenuIcon /> <span>Menu</span></button>}
+          <button className="pause-control" onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
           <button className={showCrew ? 'on' : ''} onClick={() => setShowCrew(!showCrew)}>
             Crew
           </button>
@@ -304,6 +311,7 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
           shipProgress={berth?.progress ?? null}
           alerts={alerts}
           environment={telemetry.environment}
+          careerRecordPenalty={career?.recordPayPenalty ?? 0}
         />
       )}
 
@@ -363,6 +371,8 @@ function BerthShift({ menuOpen = false, onOpenMenu, scenario, craneId, condition
       )}
 
       <OperatorControls runtime={runtime} telemetry={telemetry} camera={camera} extraHint="M manifest · K crew" alarms={alerts} />
+
+      {fineTicket && runtime && <FineTicket fine={fineTicket} onPay={(id) => runtime.payFine(id)} onIgnore={(id) => runtime.ignoreFine(id)} />}
 
       {error && <div className="error">Renderer failed to start: {error}</div>}
     </div>

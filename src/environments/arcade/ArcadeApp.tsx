@@ -4,6 +4,7 @@ import type { RendererPreference } from '../../engine/rendering/createRenderer';
 import { getCraneGeneration } from '../../gameplay/crane/cranePresets';
 import { VirtualJoystick } from '../../ui/components/VirtualJoystick';
 import { loadArcadeRecord, saveArcadeRecord, type ArcadeRecord } from '../../gameplay/arcade/arcadeRecords';
+import { MenuIcon } from '../../ui/components/Icons';
 
 const rendererPreference = (): RendererPreference => {
   const p = new URLSearchParams(window.location.search).get('renderer');
@@ -33,6 +34,7 @@ function ArcadeRound({ menuOpen, onOpenMenu, onExit, onAgain }: ArcadeAppProps &
   const [record, setRecord] = useState<ArcadeRecord>(() => loadArcadeRecord());
   const [result, setResult] = useState<{ newBest: boolean } | null>(null);
   const [touch] = useState(coarsePointer);
+  const [flash, setFlash] = useState<{ id: number; kind: string } | null>(null);
 
   useEffect(() => {
     // A fast, modern crane look; the arcade drives ignore its real limits.
@@ -41,7 +43,8 @@ function ArcadeRound({ menuOpen, onOpenMenu, onExit, onAgain }: ArcadeAppProps &
     const offSnap = rt.subscribe(setSnap);
     const offPop = rt.onPopup((p) => {
       setPopups((list) => [...list.slice(-5), p]);
-      window.setTimeout(() => setPopups((list) => list.filter((x) => x.id !== p.id)), 1300);
+      window.setTimeout(() => setPopups((list) => list.filter((x) => x.id !== p.id)), p.kind === 'row' ? 2200 : 1300);
+      if (p.kind === 'drop' || p.kind === 'hot' || p.kind === 'level' || p.kind === 'row') setFlash({ id: p.id, kind: p.kind });
     });
     rt.mount(canvas.current!, rendererPreference()).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     (window as unknown as { __arcade?: ArcadeRuntime }).__arcade = rt;
@@ -79,12 +82,13 @@ function ArcadeRound({ menuOpen, onOpenMenu, onExit, onAgain }: ArcadeAppProps &
     return () => window.removeEventListener('keydown', onKey);
   }, [result, onAgain]);
 
-  const hoist = useCallback((_x: number, y: number) => runtime && (runtime.joysticks.hoist = -y), [runtime]);
+  // VirtualJoystick already reports up as +y: push up = raise / toward the ship.
+  const hoist = useCallback((_x: number, y: number) => runtime && (runtime.joysticks.hoist = y), [runtime]);
   const trolley = useCallback(
     (x: number, y: number) => {
       if (!runtime) return;
       runtime.joysticks.trolleyX = x;
-      runtime.joysticks.trolleyY = -y;
+      runtime.joysticks.trolleyY = y;
     },
     [runtime],
   );
@@ -104,8 +108,8 @@ function ArcadeRound({ menuOpen, onOpenMenu, onExit, onAgain }: ArcadeAppProps &
         : s.lined
           ? 'Lower to grab!'
           : s.hotCount
-            ? 'Grab any box, gold ones pay double'
-            : 'Grab any lit box';
+            ? 'Clear the lit row, gold boxes pay double'
+            : 'Clear the lit row';
 
   return (
     <div className={`arcade-root${touch ? ' touch' : ''}`}>
@@ -121,10 +125,16 @@ function ArcadeRound({ menuOpen, onOpenMenu, onExit, onAgain }: ArcadeAppProps &
         <div className={`arcade-time ${time <= 10 && s?.running ? 'hurry' : ''}`}>
           <span className="arcade-label">Time</span>
           <b>{time}</b>
+          {s && (
+            <span className="arcade-row">
+              Row {s.row} · {s.rowLeft} left
+            </span>
+          )}
         </div>
-        <div className="arcade-multi">
+        <div className={`arcade-multi lvl${Math.min(s?.level ?? 0, 7)}`}>
           <span className="arcade-label">Multiplier</span>
           <b key={s?.multiplier} className="pop">x{s?.multiplier ?? 1}</b>
+          {(s?.level ?? 0) >= 4 && <span className="arcade-fire">{(s?.level ?? 0) >= 6 ? 'UNSTOPPABLE' : 'ON FIRE'}</span>}
           <div className="arcade-heat" aria-hidden="true">
             <div style={{ width: `${Math.round((s?.heat ?? 1) * 100)}%` }} className={(s?.heat ?? 1) < 0.3 ? 'low' : ''} />
           </div>
@@ -140,13 +150,17 @@ function ArcadeRound({ menuOpen, onOpenMenu, onExit, onAgain }: ArcadeAppProps &
         <button onClick={() => runtime?.toggleCamera()} title="Camera (C)">
           {s?.camera === 'cab' ? 'Chase cam' : 'Cab view'}
         </button>
-        <button onClick={onOpenMenu} title="Pause (Esc)">
+        <button className="pause-control" onClick={onOpenMenu} title="Pause (Esc)">
           Pause
+        </button>
+        <button className="menu-control" onClick={onOpenMenu} title="Menu (Esc)" aria-label="Open menu">
+          <MenuIcon /> <span>Menu</span>
         </button>
       </div>
 
       {s && !s.over && <div className={`arcade-hint ${s.lined ? 'go' : ''} ${!s.running ? 'start' : ''}`}>{hint}</div>}
 
+      {flash && <div key={flash.id} className={`arcade-flash ${flash.kind}`} aria-hidden="true" />}
       <div className="arcade-popups" aria-live="polite">
         {popups.map((p) => (
           <div key={p.id} className={`arcade-popup ${p.kind}`} style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}>
@@ -181,6 +195,10 @@ function ArcadeRound({ menuOpen, onOpenMenu, onExit, onAgain }: ArcadeAppProps &
               <div>
                 <dt>Perfect drops</dt>
                 <dd>{s.perfects}</dd>
+              </div>
+              <div>
+                <dt>Rows cleared</dt>
+                <dd>{s.rowsCleared}</dd>
               </div>
               <div>
                 <dt>Fastest box</dt>

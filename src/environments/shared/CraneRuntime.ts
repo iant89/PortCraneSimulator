@@ -3,6 +3,7 @@ import { createRenderer, type RendererBackend, type RendererPreference } from '.
 import { SimulationRunner } from '../../engine/simulation/SimulationRunner';
 import { PHYSICS_FREQUENCY } from '../../engine/simulation/constants';
 import { interpolateCraneRenderState, type CraneRenderState, type CraneSimulation, type CraneSimulationState } from '../../gameplay/simulation/CraneSimulation';
+import type { ContainerSize } from '../../gameplay/cargo/ContainerTypes';
 import type { AntiSwayLevel, CraneConfig } from '../../gameplay/crane/CraneConfig';
 import type { WindSettings } from '../../gameplay/environment/WindSystem';
 import { NEUTRAL_INPUT } from '../../gameplay/input/CraneInput';
@@ -488,6 +489,9 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
   protected radio(from: RadioMessage['from'], text: string, level: RadioMessage['level'] = 'info'): void {
     this.operator.radio.push({ id: ++this.radioId, t: this.operator.shiftTime, from, text, level });
     if (this.operator.radio.length > 30) this.operator.radio.shift();
+    // Every radio call uses the same handheld two-tone key-up sound. The
+    // sound system throttles bursts when several calls arrive together.
+    if (!this.silent) this.sound.radioSquelch();
   }
 
   protected handleEvents(events: SpreaderEvent[]): void {
@@ -656,6 +660,15 @@ export class CraneRuntime<S extends CraneScene = CraneScene> {
 
   requestUnlock(): void {
     this.input.requestSpreaderUnlock();
+  }
+
+  setSpreaderLength(length: ContainerSize): boolean {
+    const changed = this.sim.setSpreaderLength(length);
+    if (changed) {
+      this.radio('SPREADER', `Spreader length set to ${length.replace('ft', ' ft')}.`, 'info');
+      this.publish();
+    }
+    return changed;
   }
 
   setHorn(on: boolean): void {

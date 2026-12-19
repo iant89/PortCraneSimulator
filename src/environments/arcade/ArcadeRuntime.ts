@@ -26,7 +26,7 @@ export interface ArcadePopup {
   id: number;
   text: string;
   sub: string | null;
-  kind: 'drop' | 'hot' | 'level' | 'down' | 'grab' | 'info';
+  kind: 'drop' | 'hot' | 'level' | 'down' | 'grab' | 'info' | 'row';
   x: number;
   y: number;
 }
@@ -47,6 +47,10 @@ export interface ArcadeSnapshot {
   carrying: boolean;
   lined: boolean;
   hotCount: number;
+  /** Row being worked (1-based from the bow) and deck boxes left in it. */
+  row: number;
+  rowLeft: number;
+  rowsCleared: number;
   camera: ArcadeCamera;
   backend: RendererBackend | 'starting';
 }
@@ -96,7 +100,10 @@ export class ArcadeRuntime {
     this.input.addSource(new GamepadSource());
     this.cleanup.push(
       liveControls.subscribe((c) => (this.joysticks.deadZone = c.touchDeadZone)),
-      liveAccessibility.subscribe((a) => this.scene.setAccessibility(a)),
+      liveAccessibility.subscribe((a) => {
+        this.scene.setAccessibility(a);
+        this.scene.fx.calm = a.reducedMotion;
+      }),
     );
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyC' && !e.repeat) this.toggleCamera();
@@ -255,6 +262,7 @@ export class ArcadeRuntime {
 
   private handle(e: ArcadeEvent): void {
     const g = this.game;
+    this.scene.handle(e);
     switch (e.type) {
       case 'GRAB': {
         this.sfx.grab(e.hot);
@@ -284,6 +292,11 @@ export class ArcadeRuntime {
       case 'HOT':
         this.sfx.hot();
         this.popup({ text: 'HOT BOX SPOTTED', sub: 'follow the gold beacon', kind: 'hot', x: 0.5, y: 0.22 });
+        break;
+      case 'ROW_CLEARED':
+        this.sfx.rowCleared();
+        this.shake = 1;
+        this.popup({ text: 'ROW CLEARED', sub: `+${e.bonus.toLocaleString()}  +${g.cfg.round.timeRow}s${e.next !== null ? `  ·  next: row ${e.next + 1}` : ''}`, kind: 'row', x: 0.5, y: 0.36 });
         break;
       case 'BUMP':
         this.sfx.bump();
@@ -324,6 +337,9 @@ export class ArcadeRuntime {
       carrying: this.game.attachedId !== null,
       lined: this.game.aim.lined,
       hotCount: this.game.hot.size,
+      row: this.game.activeBay + 1,
+      rowLeft: this.game.rowRemaining(),
+      rowsCleared: this.game.rowsCleared,
       camera: this.camera,
       backend: this.backend,
     };

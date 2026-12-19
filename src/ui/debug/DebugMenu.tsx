@@ -5,7 +5,7 @@ import type { CareerSystem } from '../../gameplay/career/CareerSystem';
 import { WEATHER_CONDITIONS, type WeatherCondition } from '../../gameplay/environment/EnvironmentConfig';
 import { Choice, Section, Slider, Toggle } from '../menu/SettingsScreen';
 import { useMenuNav } from '../menu/useMenuNav';
-import { credits } from '../career/WorkshopScreen';
+import { usd } from '../career/WorkshopScreen';
 
 type Tab = 'debug' | 'cheats';
 
@@ -25,7 +25,7 @@ const hhmm = (h: number) => `${String(Math.floor(h) % 24).padStart(2, '0')}:${St
 /**
  * Developer menu (backtick, or Pause > Debug & cheats): debug options that
  * change what is shown and how fast time runs, scene overrides (time of day,
- * weather, wind) and career cheats (credits, every crane, fully upgraded).
+ * weather, wind) and career cheats (USD, every crane, fully upgraded).
  * Cheats flag the career as cheated; they are for testing the game.
  */
 export function DebugMenu({ career, onCareerChange, ensureCareer, onBack }: DebugMenuProps) {
@@ -103,18 +103,18 @@ export function DebugMenu({ career, onCareerChange, ensureCareer, onBack }: Debu
         {tab === 'cheats' && (
           <section>
             <p className="note warn">Cheats are for testing. They flag the career as cheated, and nothing here counts toward earnings statistics.</p>
-            <Section title={`Credits${career ? ` · ${credits(career.balance)}` : ' · no career yet'}`}>
+            <Section title={`USD${career ? ` · ${usd(career.balance)}` : ' · no career yet'}`}>
               <div className="chips">
                 {MONEY.map((m) => (
-                  <button key={m} className="chip" onClick={() => cheat((c) => c.cheatAddMoney(m), `Added ${credits(m)}.`)}>
-                    +{m.toLocaleString('en-GB')}
+                  <button key={m} className="chip" onClick={() => cheat((c) => c.cheatAddMoney(m), `Added ${usd(m)}.`)}>
+                    +{usd(m)}
                   </button>
                 ))}
               </div>
               <div className="row">
                 <span>Set exact balance</span>
-                <input type="text" inputMode="numeric" aria-label="Balance in credits" placeholder="e.g. 250000" value={custom} onChange={(e) => setCustom(e.target.value)} />
-                <button className="chip" disabled={!Number.isFinite(customAmount) || custom.trim() === ''} onClick={() => cheat((c) => c.setBalance(customAmount), `Balance set to ${credits(customAmount)}.`)}>
+                <input type="text" inputMode="numeric" aria-label="Balance in USD" placeholder="e.g. 250000" value={custom} onChange={(e) => setCustom(e.target.value)} />
+                <button className="chip" disabled={!Number.isFinite(customAmount) || custom.trim() === ''} onClick={() => cheat((c) => c.setBalance(customAmount), `Balance set to ${usd(customAmount)}.`)}>
                   Set
                 </button>
               </div>

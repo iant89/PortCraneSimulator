@@ -1,5 +1,6 @@
 import { SIGNAL_TEXT, type CrewActivity, type CrewSignal } from '../../gameplay/crew/GroundCrewSystem';
 import type { BerthSnapshot } from '../../environments/ship-berth/BerthRuntime';
+import { usd } from '../../gameplay/career/money';
 
 const ACTIVITY_TEXT: Record<CrewActivity, string> = {
   IDLE: 'Standing by',
@@ -66,7 +67,7 @@ export function CrewPanel({ berth }: { berth: BerthSnapshot }) {
         </>
       )}
       <div className={`safety-line ${s.violations ? (s.fines ? 'bad' : 'warn') : 'ok'}`}>
-        SAFETY · {s.violations === 0 ? 'No violations' : `${s.violations} violation${s.violations === 1 ? '' : 's'} · ${s.fines ? `fines ${s.fines.toLocaleString('en-GB')} cr` : 'warnings only'}`}
+        SAFETY · {s.violations === 0 ? 'No violations' : `${s.violations} violation${s.violations === 1 ? '' : 's'} · ${s.fines ? `fines ${usd(s.fines)}` : 'warnings only'}`}
         {s.last && <div className="safety-last">{s.last}</div>}
       </div>
     </div>

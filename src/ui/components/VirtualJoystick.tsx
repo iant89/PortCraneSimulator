@@ -7,6 +7,8 @@ export interface VirtualJoystickProps {
   onChange: (x: number, y: number) => void;
   /** Labels shown at the ends of each axis. */
   hints?: { up?: string; down?: string; left?: string; right?: string };
+  /** The horizontal crane interlock constrains this stick to one axis. */
+  axisLock?: 'horizontal' | 'vertical' | null;
   size?: number;
 }
 
@@ -15,7 +17,7 @@ export interface VirtualJoystickProps {
  * stick tracks its own finger independently, blocks browser scrolling, and
  * springs back to neutral on release.
  */
-export function VirtualJoystick({ label, axes, onChange, hints, size = 150 }: VirtualJoystickProps) {
+export function VirtualJoystick({ label, axes, onChange, hints, axisLock = null, size = 150 }: VirtualJoystickProps) {
   const base = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -26,7 +28,8 @@ export function VirtualJoystick({ label, axes, onChange, hints, size = 150 }: Vi
       const rect = base.current!.getBoundingClientRect();
       let dx = (clientX - (rect.left + rect.width / 2)) / radius;
       let dy = (clientY - (rect.top + rect.height / 2)) / radius;
-      if (axes === 'vertical') dx = 0;
+      if (axes === 'vertical' || axisLock === 'vertical') dx = 0;
+      if (axisLock === 'horizontal') dy = 0;
       const mag = Math.hypot(dx, dy);
       if (mag > 1) {
         dx /= mag;
@@ -35,7 +38,7 @@ export function VirtualJoystick({ label, axes, onChange, hints, size = 150 }: Vi
       setKnob({ x: dx, y: dy });
       onChange(dx, -dy);
     },
-    [axes, onChange, radius],
+    [axes, axisLock, onChange, radius],
   );
 
   const release = useCallback(() => {
@@ -113,8 +116,9 @@ export function VirtualJoystick({ label, axes, onChange, hints, size = 150 }: Vi
     <div className="joystick">
       <div
         ref={base}
-        className={`joystick-base ${axes}`}
+        className={`joystick-base ${axes}${axisLock ? ` axis-locked ${axisLock}` : ''}`}
         style={{ width: size, height: size }}
+        data-axis-lock={axisLock ?? undefined}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
@@ -129,7 +133,7 @@ export function VirtualJoystick({ label, axes, onChange, hints, size = 150 }: Vi
         {hints?.down && <span className="hint down">{hints.down}</span>}
         {hints?.left && <span className="hint left">{hints.left}</span>}
         {hints?.right && <span className="hint right">{hints.right}</span>}
-        <div className="joystick-knob" style={{ transform: `translate(${knob.x * radius}px, ${knob.y * radius}px)` }} />
+        <div className="joystick-knob" style={{ transform: `translate(${(axisLock === 'vertical' ? 0 : knob.x) * radius}px, ${(axisLock === 'horizontal' ? 0 : knob.y) * radius}px)` }} />
       </div>
       <div className="joystick-label">{label}</div>
     </div>

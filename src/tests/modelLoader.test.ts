@@ -90,6 +90,20 @@ describe('PBR manifests and matching', () => {
     expect(r.unmatched).toEqual(['readme.png']);
   });
 
+  it('matches by shared words when names are worded differently', () => {
+    const stems = ['crane_maritime_blue', 'gunmetal_steel', 'hazard_yellow', 'catwalk_grating', 'braided_cable'];
+    const files = stems.flatMap((s) => [`${s}_albedo.png`, `${s}_metallicRoughness.png`]).map((name) => ({ name, url: name }));
+    const mats = ['WeatheredSteel_MaritimeBlue', 'IndustrialSteel_Gunmetal', 'SafetyYellow_HazardStripes', 'GratedSteel_Catwalk', 'BraidedSteel_Cable', 'OperatorCab_TintedGlass'];
+    const r = matchTexturesToMaterials(files, mats, 'ship_to_shore_crane');
+    expect(r.sets.WeatheredSteel_MaritimeBlue?.baseColor).toBe('crane_maritime_blue_albedo.png');
+    expect(r.sets.IndustrialSteel_Gunmetal?.metallicRoughness).toBe('gunmetal_steel_metallicRoughness.png');
+    expect(r.sets.SafetyYellow_HazardStripes?.baseColor).toBe('hazard_yellow_albedo.png');
+    expect(r.sets.GratedSteel_Catwalk?.baseColor).toBe('catwalk_grating_albedo.png');
+    expect(r.sets.BraidedSteel_Cable?.baseColor).toBe('braided_cable_albedo.png');
+    expect(r.sets.OperatorCab_TintedGlass).toBeUndefined();
+    expect(r.sets['*']).toBeUndefined();
+  });
+
   it('a lone unmatched set becomes the default for every material', () => {
     const files = ['container_BaseColor.png', 'container_Normal.png'].map((name) => ({ name, url: name }));
     const r = matchTexturesToMaterials(files, ['Material.001', 'Material.002'], 'container');

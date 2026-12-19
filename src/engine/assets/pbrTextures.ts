@@ -122,6 +122,18 @@ export const normaliseName = (name: string): string =>
     .replace(/[^a-z0-9]/gi, '')
     .toLowerCase();
 
+/** Words that say nothing about which material a texture belongs to. */
+const GENERIC_TOKENS = new Set(['t', 'm', 'mi', 'mat', 'material', 'tex', 'texture', 'steel', 'metal', 'pbr', 'mtl', 'base']);
+
+/** Distinctive words of a name: "IndustrialSteel_Gunmetal" → industrial, gunmetal. */
+export const nameTokens = (name: string): string[] =>
+  name
+    .replace(EXT_RE, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^a-zA-Z0-9]+/)
+    .map((t) => t.toLowerCase())
+    .filter((t) => t && !GENERIC_TOKENS.has(t) && !/^\d+$/.test(t));
+
 const ALIAS_TABLE: { alias: string; slot: PbrSlot }[] = PBR_SLOTS.flatMap((slot) => SLOT_ALIASES[slot].map((alias) => ({ alias, slot }))).sort(
   (a, b) => b.alias.length - a.alias.length,
 );
@@ -130,6 +142,8 @@ export interface ClassifiedTexture {
   slot: PbrSlot;
   /** Normalised texture-set name ("hull" for "T_Hull_BaseColor.png"), '' when the file is only a slot name. */
   stem: string;
+  /** Words of the stem, lower case ("crane_maritime_blue" → crane, maritime, blue). */
+  stemTokens: string[];
   /** Normal map authored for DirectX (green channel down), when the name says so. */
   directX?: boolean;
 }
@@ -160,7 +174,7 @@ export const classifyTextureFile = (fileName: string): ClassifiedTexture | null 
     if (!hit) continue;
     const stem = normaliseName(parts.slice(0, parts.length - take).join('_'));
     if (hit.alias.length === 1 && !stem) return null;
-    const out: ClassifiedTexture = { slot: hit.slot, stem };
+    const out: ClassifiedTexture = { slot: hit.slot, stem, stemTokens: nameTokens(parts.slice(0, parts.length - take).join('_')) };
     if (hit.slot === 'normal' && /dx$|directx$/.test(tail)) out.directX = true;
     return out;
   }
@@ -252,13 +266,16 @@ export interface MatchResult {
  * Group texture files into sets by stem and assign them to materials.
  *
  * A stem matches a material when their normalised names are equal or one
- * contains the other ("hull" ↔ "M_Hull_Painted"). A stem matching no
+ * contains the other ("hull" ↔ "M_Hull_Painted"), or failing that when
+ * one material shares the most distinctive words with it
+ * ("gunmetal_steel" ↔ "IndustrialSteel_Gunmetal"). A stem matching no
  * material, or the model's own name, or an empty stem, becomes the default
  * "*" set when there is exactly one such stem; that covers the usual case of
  * one model, one material, one texture set.
  */
 export const matchTexturesToMaterials = (files: readonly NamedTexture[], materialNames: readonly string[], modelName = ''): MatchResult => {
   const byStem = new Map<string, TextureSet>();
+  const stemTokens = new Map<string, string[]>();
   const directXNormals = new Set<string>();
   const unmatched: string[] = [];
   for (const f of files) {
@@ -270,6 +287,7 @@ export const matchTexturesToMaterials = (files: readonly NamedTexture[], materia
     const set = byStem.get(c.stem) ?? {};
     set[c.slot] = f.url;
     byStem.set(c.stem, set);
+    stemTokens.set(c.stem, c.stemTokens);
     if (c.directX) directXNormals.add(f.url);
   }
   const sets: Record<string, TextureSet> = {};
@@ -279,7 +297,13 @@ export const matchTexturesToMaterials = (files: readonly NamedTexture[], materia
   for (const [stem, set] of byStem) {
     const exact = stem ? normMats.filter((m) => m.n === stem) : [];
     const loose = stem && !exact.length ? normMats.filter((m) => m.n && (m.n.includes(stem) || stem.includes(m.n))) : [];
-    const hits = exact.length ? exact : loose;
+    let hits = exact.length ? exact : loose;
+    // Last resort: most shared distinctive words ("crane_maritime_blue" ↔ "WeatheredSteel_MaritimeBlue"), if one material wins outright.
+    if (!hits.length && stem) {
+      const words = new Set(stemTokens.get(stem) ?? []);
+      const scored = normMats.map((m) => ({ m, score: nameTokens(m.name).filter((t) => words.has(t)).length })).sort((a, b) => b.score - a.score);
+      if (scored.length && scored[0].score > 0 && (scored.length === 1 || scored[1].score < scored[0].score)) hits = [scored[0].m];
+    }
     if (hits.length && stem !== modelNorm) for (const m of hits) sets[m.name] = { ...sets[m.name], ...set };
     else leftovers.push(set);
   }

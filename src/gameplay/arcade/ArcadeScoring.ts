@@ -134,6 +134,16 @@ export class ArcadeScoring {
     return score;
   }
 
+  /** A whole row emptied: a bonus at the current multiplier and some time. */
+  rowCleared(): number {
+    if (this.over) return 0;
+    const bonus = this.cfg.score.rowBonus * this.multiplier;
+    this.score += bonus;
+    this.timeLeft = Math.min(this.cfg.round.maxTime, this.timeLeft + this.cfg.round.timeRow);
+    this.heat = 1;
+    return bonus;
+  }
+
   drainEvents(): ScoringEvent[] {
     return this.events.splice(0, this.events.length);
   }

@@ -64,16 +64,64 @@ describe('Arcade Rush', () => {
     expect(g.trucks.filter((t) => t.state === 'ARRIVING' || t.state === 'WAITING').length).toBe(2);
   });
 
-  it('parks trucks while the crane works nearby and sends them after it when it moves bays', () => {
+  it('works one row at a time: only that row grabs, clearing it pays a bonus and moves the trucks on', () => {
     const g = newGame();
-    const t = g.trucks[0];
-    const z0 = t.z;
-    run(g, 0.6, () => ({ ...NEUTRAL_INPUT, trolleyHorizontal: 1 }), () => false);
-    run(g, 0.5, () => NEUTRAL_INPUT, () => false);
-    expect(Math.abs(t.z - z0)).toBeLessThan(0.01);
-    run(g, 4, () => toward(g, g.trolley, z0 + 30, g.bodyBottom), () => false);
-    run(g, 4, () => NEUTRAL_INPUT, () => false);
-    expect(Math.abs(t.z - (g.gantry + t.offset))).toBeLessThan(0.5);
+    const row = g.activeBay;
+    expect(g.grabbable.size).toBeGreaterThan(0);
+    for (const id of g.grabbable) expect(g.bayOf(g.world.get(id)!.position.z)).toBe(row);
+    // A free box in another row does not grab, however close the spreader gets.
+    const other = [...g.free].find((id) => !g.grabbable.has(id))!;
+    const o = g.world.get(other)!;
+    g.trolley = o.position.x;
+    g.gantry = o.position.z;
+    g.spreaderBottom = o.position.y + o.instance.type.dimensions.height / 2 + 0.3;
+    g.step(DT, NEUTRAL_INPUT);
+    expect(g.attachedId).toBeNull();
+
+    // Work the row: teleport over each box and onto a truck.
+    const log: ArcadeEvent[] = [];
+    for (let i = 0; i < 80 && !log.some((e) => e.type === 'ROW_CLEARED'); i++) {
+      const id = [...g.grabbable][0];
+      const c = g.world.get(id)!;
+      g.trolley = c.position.x;
+      g.gantry = c.position.z;
+      g.spreaderBottom = c.position.y + c.instance.type.dimensions.height / 2 + 0.3;
+      g.step(DT, NEUTRAL_INPUT);
+      expect(g.attachedId).toBe(id);
+      let t = g.trucks.find((x) => x.state === 'WAITING');
+      for (let k = 0; k < 600 && !t; k++) {
+        g.step(DT, NEUTRAL_INPUT);
+        t = g.trucks.find((x) => x.state === 'WAITING');
+      }
+      g.trolley = t!.x;
+      g.gantry = t!.z;
+      g.spreaderBottom = 1.45 + c.instance.type.dimensions.height + 0.4;
+      g.step(DT, NEUTRAL_INPUT);
+      expect(g.attachedId).toBeNull();
+      log.push(...g.drainEvents());
+    }
+    const cleared = log.find((e) => e.type === 'ROW_CLEARED');
+    expect(cleared).toBeDefined();
+    if (cleared?.type !== 'ROW_CLEARED') return;
+    expect(cleared.bonus).toBeGreaterThan(0);
+    expect(g.rowRemaining(row)).toBe(0);
+    expect(g.activeBay).not.toBe(row);
+    expect(g.rowsCleared).toBe(1);
+    // Waiting trucks drive up to the new row.
+    for (let k = 0; k < 600; k++) g.step(DT, NEUTRAL_INPUT);
+    for (const t of g.trucks.filter((x) => x.state === 'WAITING')) expect(Math.abs(t.z - (g.bayZ(g.activeBay) + t.offset))).toBeLessThan(0.5);
+  });
+
+  it('never swings: the spreader hangs plumb under the trolley through hard starts and stops', () => {
+    const g = newGame();
+    for (let t = 0; t < 2; t += DT) {
+      const input = t < 1 ? { ...NEUTRAL_INPUT, trolleyVertical: -1, trolleyHorizontal: 1 } : NEUTRAL_INPUT;
+      g.step(DT, input);
+      const r = g.renderState();
+      expect(r.spreaderPosition.x).toBeCloseTo(r.trolleyPosition, 6);
+      expect(r.spreaderPosition.z).toBeCloseTo(r.gantryPosition, 6);
+      expect(r.spreaderRotation.w).toBe(1);
+    }
   });
 
   it('never lets the spreader sink into the cargo, and blocks a box swung into a stack', () => {

@@ -46,6 +46,9 @@ export const REALISTIC: DifficultyLevel = getDifficulty('hard');
 /** Fine-control curve: small deflections give finer speeds, full deflection is unchanged. */
 export const applyExpo = (x: number, expo: number): number => (expo <= 0 ? x : (1 - expo) * x + expo * x * x * x);
 
+/** "Standard pay", "−25% pay", "+45% pay". */
+export const payNote = (scale: number): string => (scale === 1 ? 'Standard pay' : `${scale > 1 ? '+' : '−'}${Math.round(Math.abs(scale - 1) * 100)}% pay`);
+
 /** `?difficulty=easy|medium|hard|professional`. */
 export const difficultyFromUrl = (search = typeof window === 'undefined' ? '' : window.location.search): DifficultyId | null => {
   const v = new URLSearchParams(search).get('difficulty')?.toLowerCase();

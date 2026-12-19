@@ -1,5 +1,6 @@
 import { WEATHER_CONDITIONS, type WeatherCondition } from '../../gameplay/environment/EnvironmentConfig';
 import type { WeatherMode } from '../../gameplay/environment/EnvironmentSystem';
+import type { CareerSystem } from '../../gameplay/career/CareerSystem';
 import { DEFAULT_DIFFICULTY, difficultyFromUrl, isDifficultyId, type DifficultyId } from '../../gameplay/difficulty/Difficulty';
 
 /** Shift start times offered on the setup screen. */
@@ -39,6 +40,24 @@ export const lastDifficulty = (): DifficultyId => {
   } catch {
     return DEFAULT_DIFFICULTY;
   }
+};
+
+/** The difficulty in force: the loaded career's, or the practice default. */
+export const currentDifficulty = (career: CareerSystem | null | undefined): DifficultyId => career?.state.difficulty ?? lastDifficulty();
+
+/** Change the difficulty in force (the career's, saved with it at the next save, and the practice default). */
+export const setCurrentDifficulty = (career: CareerSystem | null | undefined, d: DifficultyId): void => {
+  if (career) career.state.difficulty = d;
+  rememberDifficulty(d);
+  for (const l of difficultyListeners) l(d);
+};
+
+const difficultyListeners = new Set<(d: DifficultyId) => void>();
+
+/** A running shift follows a change made in Settings straight away. */
+export const onDifficultyChange = (listener: (d: DifficultyId) => void): (() => void) => {
+  difficultyListeners.add(listener);
+  return () => difficultyListeners.delete(listener);
 };
 
 export const rememberDifficulty = (d: DifficultyId): void => {

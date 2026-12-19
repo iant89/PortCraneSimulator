@@ -1,8 +1,7 @@
 import type { ShipOperations } from '../cargo/ShipOperations';
-import type { CareerSystem } from './CareerSystem';
+import type { CareerSystem, FineDecision } from './CareerSystem';
 import type { SaveSystem, ShiftRecord } from './SaveSystem';
 import { ShiftLedger, type LedgerEntry } from './ShiftLedger';
-import { DEFAULT_DIFFICULTY, getDifficulty, type DifficultyId } from '../difficulty/Difficulty';
 
 export interface ShiftSetup {
   scenarioId: string;
@@ -10,17 +9,13 @@ export interface ShiftSetup {
   craneId: string;
   startHour: number;
   weather: string;
-  /** Difficulty level the shift is worked at (scales pay). Absent: the default level. */
-  difficulty?: DifficultyId;
   /** Heaviest gross mass the call's cargo was generated for. */
   maxGrossMass?: number;
 }
 
 /**
- * One career shift at the berth: the ledger listens to the CMS, every entry
- * is banked into the career straight away and the career is saved after
- * each change, so quitting mid-shift never loses money already earned (or
- * escapes a fine already charged).
+ * One career shift at the berth. Pay is banked immediately, while safety
+ * fines remain pending tickets until the operator chooses pay or ignore.
  */
 export class CareerSession {
   readonly ledger: ShiftLedger;
@@ -40,8 +35,10 @@ export class CareerSession {
     resumed: ShiftRecord | null = null,
   ) {
     const generation = career.craneConfig(setup.craneId).generation;
-    const level = getDifficulty(setup.difficulty ?? DEFAULT_DIFFICULTY);
-    this.ledger = new ShiftLedger(generation, () => ops.time, undefined, { scale: level.payScale, label: level.label }).bind(ops);
+    this.ledger = new ShiftLedger(generation, () => ops.time, undefined, {
+      fineTickets: true,
+      payMultiplier: () => career.payMultiplier,
+    }).bind(ops);
     this.lastOpsTime = ops.time;
     if (resumed && ops.resumed) {
       // Same shift, picked up again: no new shift on the record, the pay slip carries on.
@@ -54,12 +51,23 @@ export class CareerSession {
       this.ledger.subscribe((entries, record) => {
         this.tickTime();
         career.observe(record);
+        if (record.type === 'VIOLATION' && !record.violation.warning && record.violation.penalty > 0) {
+          career.issueFine({
+            violationId: record.violation.id,
+            kind: record.violation.kind,
+            reason: record.violation.text,
+            amount: record.violation.penalty,
+            containerId: record.violation.containerId,
+          });
+        }
         career.bank(entries);
         for (const e of entries) this.recent.unshift(e);
         this.recent.length = Math.min(this.recent.length, 12);
+        this.bookEscalatedFines();
         this.save();
       }),
     );
+    this.bookEscalatedFines();
     this.save();
   }
 
@@ -68,6 +76,40 @@ export class CareerSession {
     const dt = this.ops.time - this.lastOpsTime;
     this.lastOpsTime = this.ops.time;
     this.career.addOperatingTime(dt);
+  }
+
+  private bookEscalatedFines(): FineDecision[] {
+    const decisions = this.career.updateFines();
+    for (const decision of decisions) {
+      const entry = this.ledger.bookFine(decision.fine);
+      this.recent.unshift(entry);
+    }
+    this.recent.length = Math.min(this.recent.length, 12);
+    if (decisions.length) this.save();
+    return decisions;
+  }
+
+  /** Age ignored tickets even when no new CMS event arrives. */
+  updateFines(): FineDecision[] {
+    return this.bookEscalatedFines();
+  }
+
+  /** Settle a pending ticket from the on-screen fine card. */
+  payFine(id: string): FineDecision | null {
+    const decision = this.career.payFine(id);
+    if (!decision) return null;
+    const entry = this.ledger.bookFine(decision.fine);
+    this.recent.unshift(entry);
+    this.recent.length = Math.min(this.recent.length, 12);
+    this.save();
+    return decision;
+  }
+
+  /** Ignore a pending ticket and start its three-day escalation timer. */
+  ignoreFine(id: string): FineDecision | null {
+    const decision = this.career.ignoreFine(id);
+    if (decision) this.save();
+    return decision;
   }
 
   shiftRecord(): ShiftRecord {
@@ -91,6 +133,7 @@ export class CareerSession {
   /** End of shift (leaving the berth or the next vessel): bank the time and save. */
   dispose(): void {
     this.tickTime();
+    this.bookEscalatedFines();
     this.save();
     for (const u of this.unsub) u();
     this.ledger.dispose();

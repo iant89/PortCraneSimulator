@@ -229,6 +229,9 @@ export class SoundSystem {
     thump.start(t);
     thump.stop(t + 0.65);
     this.burst(ctx, out, t, { type: 'bandpass', freq: 2400 - 900 * k, q: 3, peak: 0.35 + 0.35 * k, decay: 0.1 + 0.08 * k });
+    // A short contact transient gives twistlocks and container impacts a
+    // harder edge than the low thump alone.
+    this.burst(ctx, out, t, { type: 'highpass', freq: 4200, q: 0.6, peak: 0.08 + 0.12 * k, decay: 0.035 + 0.025 * k });
     // Steel boxes ring: two inharmonic partials, louder the harder the hit.
     if (k > 0.3) {
       for (const [f, a] of [
@@ -576,26 +579,39 @@ export class SoundSystem {
   }
 
   /**
-   * Radio squelch: the click and short noise tail of a handheld keying up,
-   * ahead of a crew, truck or CMS call (spec §22 ground crew radio).
+   * Two-tone walkie-talkie call: a relay click, band-limited noise and two
+   * short square-wave tones. The narrow filter keeps it distinct from the
+   * crane horn and warning beeps.
    */
   radioSquelch(): void {
     const ctx = this.ready();
     if (!ctx) return;
     const t = ctx.currentTime;
-    if (t - this.lastSquelch < 1.2) return;
+    if (t - this.lastSquelch < 0.65) return;
     this.lastSquelch = t;
+    this.caption('Radio · two-tone walkie call', 'alert');
     const out = this.bus!.alerts;
-    this.burst(ctx, out, t, { type: 'bandpass', freq: 1800, q: 0.9, peak: 0.09, decay: 0.12 });
-    const osc = ctx.createOscillator();
-    osc.type = 'square';
-    osc.frequency.value = 1250;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.035, t + 0.13);
-    g.gain.setValueAtTime(0.0001, t + 0.19);
-    osc.connect(g).connect(out);
-    osc.start(t + 0.13);
-    osc.stop(t + 0.2);
+    // Relay click and the short noise tail of a handheld keying up.
+    this.burst(ctx, out, t, { type: 'highpass', freq: 2400, q: 0.7, peak: 0.12, decay: 0.045 });
+    this.burst(ctx, out, t + 0.025, { type: 'bandpass', freq: 1450, q: 1.4, peak: 0.07, decay: 0.16 });
+    const radioFilter = ctx.createBiquadFilter();
+    radioFilter.type = 'bandpass';
+    radioFilter.frequency.value = 1450;
+    radioFilter.Q.value = 0.75;
+    radioFilter.connect(out);
+    [0, 0.115].forEach((offset, index) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(index ? 1046.5 : 1568, t + offset);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + offset);
+      g.gain.exponentialRampToValueAtTime(0.055, t + offset + 0.012);
+      g.gain.setValueAtTime(0.055, t + offset + 0.072);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + offset + 0.095);
+      osc.connect(g).connect(radioFilter);
+      osc.start(t + offset);
+      osc.stop(t + offset + 0.11);
+    });
   }
 
   /**

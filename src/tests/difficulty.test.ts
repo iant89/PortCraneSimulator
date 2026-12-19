@@ -4,7 +4,7 @@ import { applyExpo, DIFFICULTIES, difficultyFromUrl, getDifficulty } from '../ga
 import { getCraneGeneration } from '../gameplay/crane/cranePresets';
 import { ShiftLedger } from '../gameplay/career/ShiftLedger';
 import { parseSave } from '../gameplay/career/SaveSystem';
-import { newCareer } from '../gameplay/career/CareerSystem';
+import { CareerSystem, newCareer } from '../gameplay/career/CareerSystem';
 import type { DifficultyId } from '../gameplay/difficulty/Difficulty';
 import type { OperationsRecord } from '../gameplay/cargo/ShipOperations';
 
@@ -82,20 +82,27 @@ describe('Test P: difficulty levels', () => {
     expect(applyExpo(0.3, 0)).toBe(0.3);
   });
 
-  it('scales pay earned but never penalties, and saves the level with the shift', () => {
+  it('scales career pay earned but never penalties, and saves the level with the career', () => {
     const move: OperationsRecord = { type: 'MOVE', containerId: 'A', direction: 'IMPORT', size: '40ft', grossMass: 20000, to: 'TRUCK', landingError: 0.09, landingSpeed: 0.6, collisions: 0 } as OperationsRecord;
     const damage: OperationsRecord = { type: 'DAMAGE', containerId: 'A', impactSpeed: 1.3, cause: 'LANDING' } as OperationsRecord;
+    const career = new CareerSystem();
+    expect(career.state.difficulty).toBe('medium');
+    career.state.difficulty = 'professional';
+    expect(career.payMultiplier).toBeCloseTo(1.45);
+    career.state.difficulty = 'easy';
+    expect(career.payMultiplier).toBeCloseTo(0.75);
+    career.state.difficulty = 'professional';
     const plain = new ShiftLedger(3);
-    const pro = new ShiftLedger(3, () => 0, undefined, { scale: 1.45, label: 'Professional' });
+    const pro = new ShiftLedger(3, () => 0, undefined, { payMultiplier: () => career.payMultiplier });
     const [m0] = plain.record(move);
     const [m1] = pro.record(move);
     expect(m1.amount).toBe(Math.round(m0.amount * 1.45));
-    expect(m1.detail.at(-1)).toMatch(/Professional difficulty \+45%/);
     expect(pro.record(damage)[0].amount).toBe(plain.record(damage)[0].amount);
 
-    const shift = { scenarioId: 'short', seed: 1, craneId: 'gen1', startHour: 8, weather: 'dynamic', moves: 0, net: 0, vessel: '', complete: false, savedAt: '' };
-    const save = (d: unknown) => JSON.stringify({ format: 'pcs-career', version: 1, career: newCareer(), shift: { ...shift, difficulty: d } });
-    expect(parseSave(save('easy'))?.shift?.difficulty).toBe('easy');
-    expect(parseSave(save('silly'))?.shift?.difficulty).toBeUndefined();
+    const save = (d: unknown) => JSON.stringify({ format: 'pcs-career', version: 1, career: { ...newCareer(), difficulty: d }, shift: null });
+    expect(parseSave(save('easy'))?.career.difficulty).toBe('easy');
+    expect(parseSave(save('professional'))?.career.difficulty).toBe('professional');
+    // Careers saved before the four levels said 'normal': that is Medium now.
+    expect(parseSave(save('normal'))?.career.difficulty).toBe('medium');
   });
 });

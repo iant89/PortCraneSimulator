@@ -1,10 +1,11 @@
 import economyData from '../data/economy.json';
 import type { ContainerSize } from '../cargo/ContainerTypes';
 import type { OperationsRecord, ShipOperations } from '../cargo/ShipOperations';
+import { usd } from './money';
 
 /**
  * Pay and penalties for one shift (spec §23). The ledger turns the CMS's
- * records of the operator's work into credits: every finished move is paid
+ * records of the operator's work in USD: every finished move is paid
  * by size and weight, with bonuses for setting it down accurately and
  * gently; damage, collisions, overloads and safety fines are charged; a
  * completed port call pays a completion bonus and a productivity bonus.
@@ -44,7 +45,7 @@ export interface LedgerEntry {
   label: string;
   /** How the amount was made up. */
   detail: string[];
-  /** Credits, + earned / − charged. */
+  /** US dollars, + earned / − charged. */
   amount: number;
   containerId: string | null;
 }
@@ -54,7 +55,12 @@ export type Accuracy = 'EXCELLENT' | 'GOOD' | 'FAIR' | 'UNMEASURED';
 export const accuracyOf = (error: number | null, e: EconomyConfig = ECONOMY): Accuracy =>
   error === null ? 'UNMEASURED' : error <= e.accuracy.excellentWithin ? 'EXCELLENT' : error <= e.accuracy.goodWithin ? 'GOOD' : 'FAIR';
 
-const cr = (n: number) => `${Math.round(n).toLocaleString('en-GB')} cr`;
+export interface ShiftLedgerOptions {
+  /** Career shifts use tickets instead of immediately charging safety fines. */
+  fineTickets?: boolean;
+  /** Positive pay is adjusted by difficulty and the career's permanent record. */
+  payMultiplier?: () => number;
+}
 
 export interface LedgerTotals {
   earned: number;
@@ -109,8 +115,7 @@ export class ShiftLedger {
     readonly craneGeneration: number,
     private readonly clock: () => number = () => 0,
     readonly economy: EconomyConfig = ECONOMY,
-    /** Difficulty pay rate: scales what is earned (never what is charged). */
-    readonly payRate: { scale: number; label: string } = { scale: 1, label: '' },
+    private readonly options: ShiftLedgerOptions = {},
   ) {}
 
   /** Carry on a resumed shift's pay slip (from a save): the totals and the entries so far. */
@@ -147,7 +152,7 @@ export class ShiftLedger {
   /** Price a record, book it and tell the listeners. */
   record(r: OperationsRecord): LedgerEntry[] {
     const priced = this.price(r);
-    const entries = (Array.isArray(priced) ? priced : [priced]).filter((x): x is LedgerEntry => x !== null).map((e) => this.atPayRate(e));
+    const entries = (Array.isArray(priced) ? priced : [priced]).filter((x): x is LedgerEntry => x !== null);
     for (const entry of entries) {
       this.entries.push(entry);
       if (entry.amount >= 0) this.totals.earned += entry.amount;
@@ -159,17 +164,25 @@ export class ShiftLedger {
     return entries;
   }
 
-  /** Earnings at the difficulty's pay rate, with a line on the slip saying so. */
-  private atPayRate(e: LedgerEntry): LedgerEntry {
-    const { scale, label } = this.payRate;
-    if (scale === 1 || e.amount <= 0) return e;
-    const amount = Math.round(e.amount * scale);
-    const pct = Math.round((scale - 1) * 100);
-    return { ...e, amount, detail: [...e.detail, `${label} difficulty ${pct > 0 ? '+' : ''}${pct}%: ${amount - e.amount >= 0 ? '+' : '−'}${cr(Math.abs(amount - e.amount))}`] };
+  private entry(kind: LedgerKind, label: string, detail: string[], amount: number, containerId: string | null = null): LedgerEntry {
+    const multiplier = amount > 0 ? this.options.payMultiplier?.() ?? 1 : 1;
+    const adjusted = Math.round(amount * multiplier);
+    const adjustedDetail = multiplier !== 1 && amount > 0 ? [...detail, `Career record and difficulty: ${Math.round(multiplier * 100)}% pay`] : detail;
+    return { id: this.nextId++, time: this.clock(), kind, label, detail: adjustedDetail, amount: adjusted, containerId };
   }
 
-  private entry(kind: LedgerKind, label: string, detail: string[], amount: number, containerId: string | null = null): LedgerEntry {
-    return { id: this.nextId++, time: this.clock(), kind, label, detail, amount: Math.round(amount), containerId };
+  /**
+   * Book a fine after the player pays it or its ignored ticket expires. The
+   * career has already charged its balance; this only updates the shift slip.
+   */
+  bookFine(fine: { reason: string; amount: number; containerId?: string | null }): LedgerEntry {
+    const entry = this.entry('FINE', `Safety fine: ${fine.reason}`, ['Fine ticket settled'], -fine.amount, fine.containerId ?? null);
+    this.entries.push(entry);
+    this.totals.charged += fine.amount;
+    this.totals.fines += fine.amount;
+    this.totals.net = this.totals.earned - this.totals.charged;
+    this.version++;
+    return entry;
   }
 
   private price(r: OperationsRecord): LedgerEntry | null | LedgerEntry[] {
@@ -182,7 +195,7 @@ export class ShiftLedger {
         else t.loaded++;
         const tonnes = r.grossMass / 1000;
         const base = e.move.base[r.size] + e.move.perTonne * tonnes + (r.to === 'HOLD' ? e.move.hold : 0);
-        const detail = [`${r.size.replace('ft', ' ft')} · ${tonnes.toFixed(1)} t${r.to === 'HOLD' ? ' · hold cell' : ''}: ${cr(base)}`];
+        const detail = [`${r.size.replace('ft', ' ft')} · ${tonnes.toFixed(1)} t${r.to === 'HOLD' ? ' · hold cell' : ''}: ${usd(base)}`];
         let amount = base;
         const acc = accuracyOf(r.landingError, e);
         if (r.landingError !== null) {
@@ -193,14 +206,14 @@ export class ShiftLedger {
         const cm = r.landingError === null ? '' : ` (${Math.round(r.landingError * 100)} cm)`;
         if (acc === 'EXCELLENT') {
           amount += base * e.accuracy.excellentBonus;
-          detail.push(`Excellent alignment${cm}: +${cr(base * e.accuracy.excellentBonus)}`);
+          detail.push(`Excellent alignment${cm}: +${usd(base * e.accuracy.excellentBonus)}`);
         } else if (acc === 'GOOD') {
           amount += base * e.accuracy.goodBonus;
-          detail.push(`Good alignment${cm}: +${cr(base * e.accuracy.goodBonus)}`);
+          detail.push(`Good alignment${cm}: +${usd(base * e.accuracy.goodBonus)}`);
         } else if (acc === 'FAIR') detail.push(`Alignment${cm}: no bonus`);
         if (r.collisions === 0 && r.landingSpeed < e.safe.gentleLandingBelow) {
           amount += base * e.safe.bonus;
-          detail.push(`Safe, gentle handling: +${cr(base * e.safe.bonus)}`);
+          detail.push(`Safe, gentle handling: +${usd(base * e.safe.bonus)}`);
         } else if (r.collisions > 0) detail.push(`${r.collisions} contact${r.collisions > 1 ? 's' : ''} on the way: no safe-handling bonus`);
         else detail.push(`Landed at ${r.landingSpeed.toFixed(2)} m/s: no safe-handling bonus`);
         return this.entry('MOVE', `${r.containerId} ${r.direction === 'IMPORT' ? 'discharged' : 'loaded'}`, detail, amount, r.containerId);
@@ -229,6 +242,9 @@ export class ShiftLedger {
         t.violations++;
         const v = r.violation;
         if (v.penalty <= 0) return null;
+        // CareerSession turns this record into a pending ticket. Direct ledger
+        // users retain the original immediate-charge behavior for compatibility.
+        if (this.options.fineTickets) return null;
         t.fines += v.penalty;
         return this.entry('FINE', `Safety fine: ${v.text}`, [`${v.kind.replace(/_/g, ' ').toLowerCase()}`], -v.penalty, v.containerId);
       }
@@ -244,11 +260,11 @@ export class ShiftLedger {
     const moves = s.discharged + s.loaded;
     const base = e.completion.base + e.completion.perMove * moves;
     const clean = s.damaged === 0 && s.collisions === 0 && s.safetyFines === 0;
-    const detail = [`${report.vessel}: ${moves} moves · ${cr(base)}`];
+    const detail = [`${report.vessel}: ${moves} moves · ${usd(base)}`];
     let amount = base;
     if (clean) {
       amount += base * e.completion.cleanBonus;
-      detail.push(`Clean call (no damage, contacts or fines): +${cr(base * e.completion.cleanBonus)}`);
+      detail.push(`Clean call (no damage, contacts or fines): +${usd(base * e.completion.cleanBonus)}`);
     }
     if (!report.ok) {
       amount *= e.completion.failedChecksFactor;
@@ -261,7 +277,7 @@ export class ShiftLedger {
     const share = target > 0 ? s.movesPerHour / target : 0;
     if (share >= e.productivity.minShare && moves > 0) {
       const bonus = moves * e.productivity.perMoveAtTarget * Math.min(share, e.productivity.maxShare);
-      out.push(this.entry('PRODUCTIVITY', `Productivity bonus: ${s.movesPerHour.toFixed(1)} moves/h`, [`Target for this crane ${target} moves/h`, `${moves} moves × ${Math.round(e.productivity.perMoveAtTarget * Math.min(share, e.productivity.maxShare))} cr`], bonus));
+      out.push(this.entry('PRODUCTIVITY', `Productivity bonus: ${s.movesPerHour.toFixed(1)} moves/h`, [`Target for this crane ${target} moves/h`, `${moves} moves × ${usd(Math.round(e.productivity.perMoveAtTarget * Math.min(share, e.productivity.maxShare)))}`], bonus));
     }
     return out;
   }

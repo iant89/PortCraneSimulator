@@ -4,7 +4,6 @@
     "trolley": { "maxSpeed": 15, "acceleration": 30, "braking": 45 },
     "gantry": { "maxSpeed": 9, "acceleration": 18, "braking": 28 },
     "hoist": { "raiseSpeed": 11, "lowerSpeed": 12, "acceleration": 40, "braking": 55, "topClearance": 6 },
-    "sway": { "frequency": 0.55, "damping": 0.38, "maxAngleDeg": 5 },
     "popAfterGrab": 2.5,
     "popAfterDrop": 2.0
   },
@@ -23,7 +22,6 @@
     "laneXs": [-1.0, 3.0, 7.0, 11.0],
     "arriveSpeed": 22,
     "followSpeed": 16,
-    "repark": 14,
     "leaveSpeed": 18,
     "spawnBack": 90,
     "despawnAhead": 140,
@@ -35,6 +33,7 @@
     "timePerBox": 3,
     "timePerfect": 2,
     "timeHot": 5,
+    "timeRow": 8,
     "hotChance": 0.14
   },
   "score": {
@@ -43,7 +42,8 @@
     "speedBonusPerSecond": 20,
     "perfectBonus": 0.5,
     "hotMultiplier": 2,
-    "blazingCycle": 5
+    "blazingCycle": 5,
+    "rowBonus": 500
   },
   "multiplier": {
     "ladder": [1, 2, 3, 4, 5, 6, 8, 10],

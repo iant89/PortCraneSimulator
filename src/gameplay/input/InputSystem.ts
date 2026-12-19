@@ -1,5 +1,6 @@
 import { clamp } from '../../engine/math/scalar';
 import { NEUTRAL_INPUT, type CraneInput } from './CraneInput';
+import { AxisInterlock } from './AxisInterlock';
 
 /** Axis values contributed by one device. */
 export interface AxisValues {
@@ -212,6 +213,7 @@ export class GamepadSource implements InputSource {
  */
 export class InputSystem {
   readonly sources: InputSource[] = [];
+  readonly axisInterlock = new AxisInterlock();
   emergencyStopLatched = false;
   private lockRequested = false;
   private unlockRequested = false;
@@ -239,11 +241,15 @@ export class InputSystem {
         const v = s.read()[key];
         return Math.abs(v) > Math.abs(best) ? v : best;
       }, 0);
+    const horizontal = pick('trolleyHorizontal');
+    const vertical = pick('trolleyVertical');
+    const locked = this.axisInterlock.apply(vertical, horizontal);
     const input: CraneInput = {
       ...NEUTRAL_INPUT,
-      trolleyHorizontal: pick('trolleyHorizontal'),
-      trolleyVertical: pick('trolleyVertical'),
+      trolleyHorizontal: locked.trolleyHorizontal,
+      trolleyVertical: locked.trolleyVertical,
       hoist: pick('hoist'),
+      motionLock: locked.axis,
       emergencyStop: this.emergencyStopLatched,
       spreaderLock: this.lockRequested,
       spreaderUnlock: this.unlockRequested,

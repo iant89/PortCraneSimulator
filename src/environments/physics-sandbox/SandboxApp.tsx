@@ -12,6 +12,7 @@ import type { DifficultyId } from '../../gameplay/difficulty/Difficulty';
 import type { RendererPreference } from '../../engine/rendering/createRenderer';
 import type { CameraMode } from './SandboxScene';
 import { OperatorHud } from '../../ui/components/OperatorHud';
+import { MenuIcon } from '../../ui/components/Icons';
 
 const CONTAINER_ID = 'PCSU 100001-4';
 
@@ -198,8 +199,8 @@ export function SandboxApp({ menuOpen = false, onOpenMenu }: SandboxAppProps = {
           ))}
         </div>
         <div className="seg">
-          {onOpenMenu && <button onClick={onOpenMenu}>Menu</button>}
-          <button onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
+          {onOpenMenu && <button className="menu-control" onClick={onOpenMenu} aria-label="Open menu"><MenuIcon /> <span>Menu</span></button>}
+          <button className="pause-control" onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</button>
           <button onClick={() => runtime?.resetToPad(false)}>Reset</button>
           <button onClick={() => setShowUi(!showUi)}>{showUi ? 'Hide panels' : 'Panels'}</button>
         </div>

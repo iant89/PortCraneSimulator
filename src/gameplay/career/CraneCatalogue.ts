@@ -31,7 +31,7 @@ export type UpgradeEffect =
 export interface UpgradeTier {
   name: string;
   description: string;
-  /** Price on the starting crane, cr; scaled by the model's upgradeCostFactor. */
+  /** Price on the starting crane, USD; scaled by the model's upgradeCostFactor. */
   price: number;
   /** Cumulative: the highest fitted tier's effects describe the category completely. */
   effects: UpgradeEffect[];
@@ -90,7 +90,7 @@ export const getCategory = (id: UpgradeCategoryId): UpgradeCategory => {
   return c;
 };
 
-/** Price of a tier (1-based) on a model, cr. */
+/** Price of a tier (1-based) on a model, USD. */
 export const tierPrice = (model: CraneModel, category: UpgradeCategoryId, tier: number): number =>
   Math.round((getCategory(category).tiers[tier - 1].price * model.upgradeCostFactor) / 100) * 100;
 
@@ -123,8 +123,14 @@ export const tierRedundant = (craneId: string, category: UpgradeCategoryId, tier
 export const tierBlocked = (craneId: string, category: UpgradeCategoryId, tier: number): string | null => {
   if (category !== 'antiSway') return null;
   const model = getModel(craneId);
-  return tier > model.antiSwayMax ? `Needs better drives than this crane has (max level ${model.antiSwayMax})` : null;
+  return tier > model.antiSwayMax ? `Exceeds this crane's anti-sway limit (max level ${model.antiSwayMax})` : null;
 };
+
+/** The tiers actually offered for a crane: factory-fit and unsupported tiers are omitted. */
+export const purchasableTiers = (craneId: string, category: UpgradeCategoryId): number[] =>
+  getCategory(category).tiers
+    .map((_, index) => index + 1)
+    .filter((tier) => !tierBlocked(craneId, category, tier) && !tierRedundant(craneId, category, tier));
 
 /**
  * Build the crane the physics will run: the model's factory configuration

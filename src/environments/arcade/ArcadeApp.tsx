@@ -4,6 +4,7 @@ import type { RendererPreference } from '../../engine/rendering/createRenderer';
 import { getCraneGeneration } from '../../gameplay/crane/cranePresets';
 import { VirtualJoystick } from '../../ui/components/VirtualJoystick';
 import { loadArcadeRecord, saveArcadeRecord, type ArcadeRecord } from '../../gameplay/arcade/arcadeRecords';
+import { MenuIcon } from '../../ui/components/Icons';
 
 const rendererPreference = (): RendererPreference => {
   const p = new URLSearchParams(window.location.search).get('renderer');
@@ -140,8 +141,11 @@ function ArcadeRound({ menuOpen, onOpenMenu, onExit, onAgain }: ArcadeAppProps &
         <button onClick={() => runtime?.toggleCamera()} title="Camera (C)">
           {s?.camera === 'cab' ? 'Chase cam' : 'Cab view'}
         </button>
-        <button onClick={onOpenMenu} title="Pause (Esc)">
+        <button className="pause-control" onClick={onOpenMenu} title="Pause (Esc)">
           Pause
+        </button>
+        <button className="menu-control" onClick={onOpenMenu} title="Menu (Esc)" aria-label="Open menu">
+          <MenuIcon /> <span>Menu</span>
         </button>
       </div>
 

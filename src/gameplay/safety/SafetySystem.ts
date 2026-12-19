@@ -16,7 +16,7 @@ export interface SafetyViolation {
   /** Simulation time, s. */
   time: number;
   text: string;
-  /** Fine charged, in credits (0 for a warning). */
+  /** Fine charged in USD (0 for a warning). */
   penalty: number;
   warning: boolean;
   containerId: string | null;

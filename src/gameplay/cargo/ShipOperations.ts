@@ -30,6 +30,7 @@ import { SafetySystem, VIOLATION_LABEL, type SafetyViolation } from '../safety/S
 import { truckConfig, type TruckConfig, type TruckOverrides } from '../trucks/TruckConfig';
 import { TruckSystem, type Truck, type TruckEvent } from '../trucks/TruckSystem';
 import { buildTurnaroundReport, type TurnaroundReport } from './TurnaroundReport';
+import { usd } from '../career/money';
 
 /**
  * Crane management system for a port call (spec §12.3, §26): owns the
@@ -1175,7 +1176,7 @@ export class ShipOperations implements CargoWorldRules {
   private violation(kind: Parameters<SafetySystem['record']>[0], text: string, containerId: string | null): void {
     const r = this.safety.record(kind, this.time, text, containerId);
     this.emitRecord({ type: 'VIOLATION', violation: r });
-    this.say(`${VIOLATION_LABEL[kind]}: ${text}${r.warning ? ' Warning issued.' : ` Fine ${r.penalty.toLocaleString('en-GB')} cr.`}`, 'warn', 'SAFETY');
+    this.say(`${VIOLATION_LABEL[kind]}: ${text}${r.warning ? ' Warning issued.' : ` Fine ${usd(r.penalty)}.`}`, 'warn', 'SAFETY');
   }
 
   /** Spreader events the CMS acts on (safety rules). */

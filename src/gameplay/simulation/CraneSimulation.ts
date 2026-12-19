@@ -12,7 +12,7 @@ import { AntiSwaySystem, type AntiSwayOutputs } from '../antisway/AntiSwaySystem
 import { WindSystem, type WindSettings, type WindState } from '../environment/WindSystem';
 import { EnvironmentSystem, type EnvironmentOptions } from '../environment/EnvironmentSystem';
 import { CommandFilter, NEUTRAL_INPUT, type CraneInput } from '../input/CraneInput';
-import type { ContainerInstance } from '../cargo/ContainerTypes';
+import type { ContainerInstance, ContainerSize } from '../cargo/ContainerTypes';
 import { ContainerLifecycle, isHookable, type ContainerLifecycleState, type ContainerRecord } from '../cargo/ContainerLifecycle';
 import { ANYWHERE, CargoWorld, footprintOf, type PlacementVerdict, type WorldContainer } from './CargoWorld';
 import {
@@ -183,6 +183,13 @@ const TRANSIT_SPEED = 0.05;
 const TELESCOPE_SPEED = 0.8;
 /** Telescope length when nothing else is known (40 ft), m. */
 const DEFAULT_TELESCOPE = 12.192;
+
+/** Nominal telescopic spreader positions offered by the cab lever. */
+export const SPREADER_LENGTH_BY_SIZE: Readonly<Record<ContainerSize, number>> = {
+  '20ft': 6.058,
+  '40ft': 12.192,
+  '45ft': 13.716,
+};
 /** Side impacts slower than this are treated as rubbing, not collisions, m/s. */
 const COLLISION_REPORT_SPEED = 0.12;
 
@@ -217,6 +224,8 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
   private lockingId: string | null = null;
   private spreaderLength: number;
   private telescopeTarget: number;
+  /** A cab-lever selection overrides automatic preselection while the spreader is empty. */
+  private manualSpreaderLength: number | null = null;
   private placement: PlacementState | null = null;
   private sideContactLastStep = false;
   private readonly filter: CommandFilter;
@@ -332,6 +341,16 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     this.antiSway.setLevel(level);
   }
 
+  /** Set the telescopic spreader length from the cab lever (20/40/45 ft or metres). */
+  setSpreaderLength(length: number | ContainerSize): boolean {
+    if (this.attachedId !== null || this.spreader.transitioning) return false;
+    const size = typeof length === 'string' ? length : (Object.keys(SPREADER_LENGTH_BY_SIZE) as ContainerSize[]).find((s) => Math.abs(SPREADER_LENGTH_BY_SIZE[s] - length) < 0.03);
+    if (!size || !this.config.spreader.compatibleSizes.includes(size)) return false;
+    this.manualSpreaderLength = SPREADER_LENGTH_BY_SIZE[size];
+    this.telescopeTarget = this.manualSpreaderLength;
+    return true;
+  }
+
   /** Sandbox: swap the focused container's type, mass or ID in place. */
   setContainer(container: ContainerInstance): void {
     const f = this.focus;
@@ -343,6 +362,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     if (this.focusId === oldId) this.focusId = container.containerId;
     if (this.viewId === oldId) this.viewId = container.containerId;
     if (!f.attached) {
+      this.manualSpreaderLength = null;
       this.spreaderLength = this.telescopeTarget = this.telescopeLengthFor(container);
       f.position = { ...f.position, y: this.world.floorHeight + container.type.dimensions.height / 2 };
     }
@@ -358,6 +378,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     this.attachedId = f.instance.containerId;
     this.lockingId = null;
     this.placement = null;
+    this.manualSpreaderLength = null;
     this.spreader.reset(true);
     this.spreaderLength = this.telescopeTarget = this.telescopeLengthFor(f.instance);
     this.load.properties = this.bodyProperties();
@@ -373,6 +394,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     this.attachedId = null;
     this.lockingId = null;
     this.placement = null;
+    this.manualSpreaderLength = null;
     this.spreader.reset(false);
     this.spreaderLength = this.telescopeTarget = this.telescopeLengthFor(f.instance);
     this.load.properties = this.bodyProperties();
@@ -560,8 +582,11 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     const s = this.load.state;
     const bottom = s.position.y - this.load.properties.dimensions.height / 2;
     // Preselect from the box right under the spreader's centre, so a 20 ft box beside a taller neighbour still gets the 20 ft setting.
-    const below = this.world.containerUnderPoint(s.position, bottom, null) ?? this.world.containerBelow(this.spreaderFootprint(s.position, s.yaw, DEFAULT_TELESCOPE), bottom, null);
-    if (below && this.config.spreader.compatibleSizes.includes(below.instance.type.size)) this.telescopeTarget = below.instance.type.dimensions.length;
+    if (this.manualSpreaderLength !== null) this.telescopeTarget = this.manualSpreaderLength;
+    else {
+      const below = this.world.containerUnderPoint(s.position, bottom, null) ?? this.world.containerBelow(this.spreaderFootprint(s.position, s.yaw, DEFAULT_TELESCOPE), bottom, null);
+      if (below && this.config.spreader.compatibleSizes.includes(below.instance.type.size)) this.telescopeTarget = below.instance.type.dimensions.length;
+    }
     // Telescoping only while clear of the roof: the end beams cannot slide while seated.
     if (this.spreaderLength === this.telescopeTarget || s.contact === 'GROUNDED') return;
     const d = this.telescopeTarget - this.spreaderLength;
@@ -699,6 +724,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     this.attachedId = id;
     this.focusId = id;
     this.lockingId = null;
+    this.manualSpreaderLength = null;
     this.spreaderLength = this.telescopeTarget = this.telescopeLengthFor(c.instance);
     const s = this.load.state;
     const below = vec3(s.position.x, s.position.y - sh / 2 - dims.height / 2, s.position.z);
@@ -723,6 +749,7 @@ export class CraneSimulation implements SteppableSimulation<CraneRenderState> {
     c.attached = false;
     this.attachedId = null;
     this.placement = null;
+    this.manualSpreaderLength = null;
     this.load.properties = this.bodyProperties();
     this.load.state = { ...s, position: vec3(s.position.x, s.position.y + dims.height / 2 + sh / 2, s.position.z) };
     c.lifecycle.transition(placedAfterLift ? 'RELEASED' : c.lifecycle.record.restingState);

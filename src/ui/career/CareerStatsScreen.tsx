@@ -3,7 +3,7 @@ import { factoryConfig } from '../../gameplay/career/CraneCatalogue';
 import { handlingAccuracy, type CareerSystem } from '../../gameplay/career/CareerSystem';
 import type { SaveSystem } from '../../gameplay/career/SaveSystem';
 import { useMenuNav } from '../menu/useMenuNav';
-import { credits } from './WorkshopScreen';
+import { usd } from './WorkshopScreen';
 
 const hours = (s: number) => `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} min`;
 
@@ -32,16 +32,17 @@ export function CareerStatsScreen({ career, saves, onNewCareer, onImported, onBa
         ['Containers moved', s.containersMoved.toLocaleString('en-GB'), `${s.discharged} off · ${s.loaded} on`],
         ['Ships unloaded', String(s.shipsUnloaded)],
         ['Ships loaded', String(s.shipsLoaded)],
+        ['Ships completed', String(s.shipsCompleted)],
         ['Ship turnarounds', String(s.turnarounds), `${s.shifts} shift${s.shifts === 1 ? '' : 's'} worked`],
-        ['Total earnings', credits(s.totalEarnings)],
-        ['Damage costs', credits(s.damageCosts), `${s.damagedContainers} damaged · ${s.collisions} contacts`],
-        ['Fines', credits(s.fines), `${s.overloads} overload trip${s.overloads === 1 ? '' : 's'}`],
+        ['Total earnings', usd(s.totalEarnings)],
+        ['Damage costs', usd(s.damageCosts), `${s.damagedContainers} damaged · ${s.collisions} contacts`],
+        ['Fines', usd(s.fines), `${s.overloads} overload trip${s.overloads === 1 ? '' : 's'}`],
         ['Safety violations', String(s.safetyViolations)],
         ...(career?.state.cheated ? ([['Cheats used', 'Yes', 'Developer cheats were applied']] as Array<[string, string, string?]>) : []),
         ['Operating hours', hours(s.operatingSeconds)],
         ['Handling accuracy', acc === null ? '—' : `${Math.round(acc * 100)} %`, s.measuredMoves ? `avg ${((s.landingErrorSum / s.measuredMoves) * 100).toFixed(1)} cm off target` : 'no moves yet'],
         ['Best pace', s.bestMovesPerHour ? `${s.bestMovesPerHour.toFixed(1)} moves/h` : '—'],
-        ['Equipment bought', credits(s.spent)],
+        ['Equipment bought', usd(s.spent)],
       ]
     : [];
 
@@ -65,7 +66,7 @@ export function CareerStatsScreen({ career, saves, onNewCareer, onImported, onBa
     <div className="settings career-stats screen-in">
       <div className="settings-head">
         <h2>Career statistics</h2>
-        {career && <span className="chip static balance">{credits(career.balance)}</span>}
+        {career && <span className="chip static balance">{usd(career.balance)}</span>}
         <button className="back-btn" onClick={onBack}>
           Back
         </button>
@@ -102,7 +103,7 @@ export function CareerStatsScreen({ career, saves, onNewCareer, onImported, onBa
           {confirmNew ? (
             <>
               <button className="chip danger" onClick={() => { setConfirmNew(false); onNewCareer(); }}>
-                Erase and start over
+                Create another career
               </button>
               <button className="chip" onClick={() => setConfirmNew(false)}>
                 Keep my career
@@ -114,7 +115,7 @@ export function CareerStatsScreen({ career, saves, onNewCareer, onImported, onBa
             </button>
           )}
         </div>
-        {confirmNew && <p className="note warn">This erases your money, cranes and statistics. Export the save first if you might want it back.</p>}
+        {confirmNew && <p className="note warn">Create a new career in a separate save? Your existing saves remain available in Continue. Export this save first if you might want a backup.</p>}
         {note && <p className="note">{note}</p>}
         {transfer && (
           <div className="save-transfer">

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { PaySnapshot } from '../../environments/ship-berth/BerthRuntime';
+import { signedUsd } from '../../gameplay/career/money';
 
-const signed = (n: number) => `${n >= 0 ? '+' : '−'}${Math.abs(Math.round(n)).toLocaleString('en-GB')} cr`;
+const signed = (n: number) => signedUsd(n);
 
 /** How long a pay line stays up, ms. */
 const SHOW_MS = 7000;
